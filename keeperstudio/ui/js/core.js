@@ -527,6 +527,7 @@ function selectByClick(id, e, fromFilm) {
     else { S.selected = new Set([id]); S.active = id; }
     S.anchor = id;
   }
+  if (S.mode === 'survey' && AutoSv.on && S.module === 'library') return AutoSv.sync(id);
   if (S.mode === 'survey') { S.surveyIds = orderedSelection(); if (!S.surveyIds.length && S.active != null) S.surveyIds = [S.active]; }
   if (S.mode === 'compare') enterCompare();
   refreshSelection();
@@ -589,6 +590,7 @@ function setMode(m) {
   if (m === 'survey') {
     let ids = orderedSelection(); if (!ids.length && S.active != null) ids = [S.active];
     S.surveyIds = ids; if (!ids.includes(S.active)) S.active = ids[0] ?? null;
+    if (AutoSv.on) { S.mode = m; return AutoSv.sync(); }
   }
   if (m !== S.mode && (m === 'loupe' || m === 'compare' || m === 'survey')) S.zoom = { mode: 'fit', cx: .5, cy: .5 };
   S.mode = m; renderAll();
@@ -787,7 +789,7 @@ function gridMetrics() {
 function cropDot(p) { const c = Crop.status.get(p.path); if (!c) return ''; const cls = (STATUS_INFO[c.status] || {}).cls; return cls && cls !== 'none' ? `<span class="crop-dot ${cls}" title="${esc((STATUS_INFO[c.status] || {}).label || '')}${c.status === 'review' ? ': ' + esc(c.label || '') : ''}"></span>` : ''; }
 function cellSig(p, i) {
   const m = getMeta(p.key);
-  return `${i}|${p.thumbState}|${m.flag}|${m.team ? 1 : 0}|${m.rating}|${m.label}|${S.selected.has(p.id) ? 1 : 0}|${S.active === p.id ? 1 : 0}|${inQuick(p) ? 1 : 0}|${cropDot(p)}|${Crop.styleOf(p.path) || ''}|${EDIT_VER.get(p.path) || ''}${Ret.isDonor(p.path) ? 'D' : ''}`;
+  return `${i}|${p.thumbState}|${m.flag}|${m.team ? 1 : 0}|${m.rating}|${m.label}|${S.selected.has(p.id) ? 1 : 0}|${S.active === p.id ? 1 : 0}|${inQuick(p) ? 1 : 0}|${cropDot(p)}|${Crop.styleOf(p.path) || ''}|${EDIT_VER.get(p.path) || ''}${Ret.isDonor(p.path) ? 'D' : ''}${AutoSv.cls(p)}`;
 }
 function updateCell(el, p, i) {
   const sig = cellSig(p, i); if (el._sig === sig) return; el._sig = sig;
@@ -843,7 +845,7 @@ function renderFilm() {
     const m = getMeta(p.key); const sig = cellSig(p, i);
     if (el._sig !== sig) {
       el._sig = sig;
-      el.className = 'fcell' + (S.selected.has(p.id) ? ' sel' : '') + (S.active === p.id ? ' active' : '') + (m.flag === -1 ? ' rejected' : '') + (m.label ? ` has-lbl lbl-${m.label}` : '');
+      el.className = 'fcell' + (S.selected.has(p.id) ? ' sel' : '') + (S.active === p.id ? ' active' : '') + (m.flag === -1 ? ' rejected' : '') + (m.label ? ` has-lbl lbl-${m.label}` : '') + AutoSv.cls(p);
       el.title = `${i + 1}. ${p.name}`;
       el.innerHTML = `<div class="fcell-in">${p.thumbUrl ? `<img src="${p.thumbUrl}" alt="" draggable="false">` : '<div class="ph"></div>'}
         ${cropDot(p)}${styleTag(p)}${retouchTag(p)}<div class="fbadges">${m.flag ? flagHTML(m.flag, false) : ''}${teamBadge(m)}${m.rating ? starsHTML(m.rating, false) : ''}${inQuick(p) ? '<span class="qcdot"></span>' : ''}</div></div>`;
@@ -1038,11 +1040,101 @@ function renderCompare() {
   const i = S.viewIndex.get(c.cand); if (i != null) { preload(S.view[i + 1]); preload(S.view[i - 1]); }
 }
 
+/* ---------- Survey · Auto: one person's frames at a time ---------- */
+// Frames of the same person come seconds apart; the next person takes longer to step up.
+// So the photos are split where the gap between capture times is long, and wherever
+// team-photo marking (T) starts or stops. S splits by hand, J joins; both are kept per folder.
+const AutoSv = {
+  on: false, groups: [], gi: new Map(), i: 0, edits: { split: new Set(), join: new Set() }, root: null,
+  async load() {
+    if (this.root === S.root) return;
+    this.root = S.root; this.edits = { split: new Set(), join: new Set() };
+    try { const e = await DB.get('kv', 'autosv|' + S.root); if (e) this.edits = { split: new Set(e.split || []), join: new Set(e.join || []) }; } catch {}
+  },
+  save() { DB.put('kv', 'autosv|' + S.root, { split: [...this.edits.split], join: [...this.edits.join] }).catch(() => {}); },
+  limit(v) {
+    const gaps = []; for (let k = 1; k < v.length; k++) { const g = Math.abs(v[k].capture - v[k - 1].capture); if (g < 120000) gaps.push(g); }
+    gaps.sort((a, b) => a - b); const med = gaps.length ? gaps[gaps.length >> 1] : 1000;
+    return clamp(med * 2.5, 4000, 20000);
+  },
+  build() {
+    const v = S.view, T = this.limit(v), out = []; let cur = [];
+    v.forEach((p, k) => {
+      if (k) {
+        const prev = v[k - 1];
+        let cut = Math.abs(p.capture - prev.capture) > T || !!getMeta(p.key).team !== !!getMeta(prev.key).team;
+        if (this.edits.split.has(p.key)) cut = true;
+        if (this.edits.join.has(p.key)) cut = false;
+        if (cut) { out.push(cur); cur = []; }
+      }
+      cur.push(p.id);
+    });
+    if (cur.length) out.push(cur);
+    this.groups = out; this.gi = new Map(); out.forEach((g, n) => g.forEach(id => this.gi.set(id, n)));
+  },
+  team(n) { return (this.groups[n] || []).some(id => getMeta(S.byId.get(id).key).team); },
+  done(n) { return (this.groups[n] || []).some(id => inQuick(S.byId.get(id))); },
+  show(n, focus) {
+    if (!this.groups.length) return;
+    this.i = clamp(n, 0, this.groups.length - 1); const ids = this.groups[this.i];
+    S.surveyIds = ids.slice(); S.selected = new Set(ids);
+    S.active = focus != null && ids.includes(focus) ? focus : ids[0]; S.anchor = S.active;
+    S.zoom = { mode: 'fit', cx: .5, cy: .5 };
+    renderAll(); ensureVisible();
+  },
+  sync(id = S.active) { this.build(); const n = this.gi.get(id); this.show(n == null ? 0 : n, id); },
+  async toggle(force) {
+    this.on = force === undefined ? !this.on : !!force;
+    if (this.on) { await this.load(); if (S.mode !== 'survey') { S.mode = 'survey'; } this.sync(); }
+    else { S.surveyIds = [S.active].filter(v => v != null); S.selected = new Set(S.surveyIds); renderAll(); }
+  },
+  split() {  // a new person starts at the photo you're on
+    const ids = this.groups[this.i] || []; const k = ids.indexOf(S.active);
+    if (k < 1) return toast('Pick the first frame of the next person, then press S');
+    const p = S.byId.get(S.active); this.edits.join.delete(p.key); this.edits.split.add(p.key); this.save();
+    this.build(); this.show(this.gi.get(ids[0]), ids[0]); toast('Split · J joins them back');
+  },
+  join() {  // this group and the next are one person
+    const next = this.groups[this.i + 1]; if (!next) return;
+    const p = S.byId.get(next[0]); this.edits.split.delete(p.key); this.edits.join.add(p.key); this.save();
+    const keep = S.active; this.build(); this.show(this.gi.get(keep), keep); toast('Joined with the next');
+  },
+  key(e, k) {
+    if (e.key === 'ArrowRight' || e.key === 'Enter') { this.show(this.i + 1); return true; }
+    if (e.key === 'ArrowLeft') { this.show(this.i - 1); return true; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const ids = this.groups[this.i] || []; const k2 = ids.indexOf(S.active);
+      S.active = ids[clamp(k2 + (e.key === 'ArrowDown' ? 1 : -1), 0, ids.length - 1)]; renderAll(); return true;
+    }
+    if (k === 's' && !e.shiftKey) { this.split(); return true; }
+    if (k === 'j') { this.join(); return true; }
+    return false;
+  },
+  barHTML() {
+    if (!this.on) return `<button class="toggle" data-auto title="Show one person's frames at a time (Shift N)">Auto</button><span class="muted small">one person's frames at a time</span>`;
+    const n = this.groups.length, ids = this.groups[this.i] || [];
+    return `<button class="toggle on" data-auto title="Turn Auto off (Shift N)">Auto</button>
+      <span class="sa-count">${this.i + 1} of ${n}</span><span class="muted">· ${plural(ids.length, 'frame')}${this.team(this.i) ? ' · team photo' : ''}</span>
+      <span class="sa-keys"><kbd>B</kbd> pick <kbd>↑</kbd><kbd>↓</kbd> frame <kbd>S</kbd> split here <kbd>J</kbd> join with next</span>
+      <button class="btn sm" data-auto-go="-1" ${this.i ? '' : 'disabled'}>‹ Back</button><button class="btn sm sa-next" data-auto-go="1" ${this.i < n - 1 ? '' : 'disabled'}>Next ›</button>`;
+  },
+  // the filmstrip shows where each group starts and how far along you are
+  cls(p) {
+    if (!this.on || S.mode !== 'survey' || S.module !== 'library') return '';
+    const n = this.gi.get(p.id); if (n == null) return '';
+    return ' ag' + (this.groups[n][0] === p.id ? ' ag-s' : '') + (n === this.i ? ' ag-cur' : this.team(n) ? ' ag-team' : this.done(n) ? ' ag-done' : '');
+  },
+};
+
 /* ---------- Survey ---------- */
 const svEls = new Map();
 function renderSurvey() {
   const box = $('#survey'); const ids = S.surveyIds.filter(id => S.viewIndex.has(id)); S.surveyIds = ids;
   const n = ids.length;
+  let bar = box.querySelector(':scope > .sv-auto');
+  if (!bar) { bar = document.createElement('div'); bar.className = 'sv-auto'; box.appendChild(bar); }
+  const bh = AutoSv.barHTML(); if (bar._html !== bh) { bar.innerHTML = bh; bar._html = bh; }
+  const TOP = 44;
   let msg = box.querySelector(':scope > .msg');
   if (!n) {
     svEls.forEach(el => el.remove()); svEls.clear();
@@ -1051,7 +1143,7 @@ function renderSurvey() {
     return;
   }
   if (msg) msg.remove();
-  const W = box.clientWidth - 12, H = box.clientHeight - 12;
+  const W = box.clientWidth - 12, H = box.clientHeight - 12 - TOP;
   let best = { cols: 1, rows: n, tw: W, th: H / n, size: 0 };
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols); const tw = W / cols, th = H / rows;
@@ -1073,7 +1165,7 @@ function renderSurvey() {
       pane._onActivate = () => { S.active = id; renderAll(); };
       el._pane = pane; box.appendChild(el); svEls.set(id, el);
     }
-    const x = 6 + (k % best.cols) * best.tw, y = 6 + Math.floor(k / best.cols) * best.th;
+    const x = 6 + (k % best.cols) * best.tw, y = TOP + 6 + Math.floor(k / best.cols) * best.th;
     el.style.cssText = `left:${x}px;top:${y}px;width:${best.tw}px;height:${best.th}px`;
     el.className = `sv ${S.active === id ? 'active' : ''} ${m.flag === -1 ? 'rejected' : ''} ${m.label ? `has-lbl lbl-${m.label}` : ''}`;
     el.title = p.name;
@@ -1497,7 +1589,7 @@ function toast(html, ms = 1500) {
 function buildHelp() {
   const g = (title, rows, key) => `<div class="${key && key === S.module ? 'here' : ''}" style="order:${key && key === S.module ? -1 : 0}"><h4>${title}${key && key === S.module ? ' <span class="here-tag">this tab</span>' : ''}</h4>${rows.map(([d, k]) => `<div class="hk"><span>${d}</span><span>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join('')}</span></div>`).join('')}</div>`;
   $('#help').innerHTML = `<div class="help-card"><h3>Keyboard Shortcuts <span class="help-ver">Keeper Studio ${esc((S.hello && S.hello.version) || '')}</span></h3><div class="help-grid">
-    ${g('Views', [['Grid', 'G'], ['Loupe', 'E'], ['Compare', 'C'], ['Survey', 'N'], ['Toggle Loupe / Grid', 'Space'], ['Zoom Fit ↔ 1:1', 'Z'], ['Zoom in / out (also mouse wheel)', '+ −'], ['Full-screen preview', 'F'], ['Lights out (cycle)', 'L'], ['Back to Grid / close', 'Esc']], 'library')}
+    ${g('Views', [['Grid', 'G'], ['Loupe', 'E'], ['Compare', 'C'], ['Survey', 'N'], ['Survey · Auto (one person at a time)', 'Shift N'], ['Auto: next / back', '→ ←'], ['Auto: split here / join with next', 'S J'], ['Toggle Loupe / Grid', 'Space'], ['Zoom Fit ↔ 1:1', 'Z'], ['Zoom in / out (also mouse wheel)', '+ −'], ['Full-screen preview', 'F'], ['Lights out (cycle)', 'L'], ['Back to Grid / close', 'Esc']], 'library')}
     ${g('Marking (every selected photo)', [['Pick', 'P'], ['Reject', 'X'], ['Unflag', 'U'], ['Team photo on / off', 'T'], ['Star rating', '0–5'], ['Red / Yellow / Green / Blue label', '6–9'], ['Quick Collection', 'B'], ['Save Quick Collection as…', 'Ctrl Alt B'], ['Mark and move to next', 'Shift +key'], ['Auto-advance always', 'Caps Lock'], ['Undo', 'Ctrl/⌘ Z']])}
     ${g('Selection & panels', [['Next / previous photo', '← →'], ['Row up / down (Grid)', '↑ ↓'], ['Several photos in the filmstrip', 'Ctrl/Shift-click'], ['Extend selection', 'Shift ←→'], ['Select all', 'Ctrl/⌘ A'], ['Deselect all', 'Ctrl/⌘ D'], ['Hide side panels', 'Tab'], ['Hide all panels', 'Shift Tab'], ['Toolbar', 'Shift T'], ['Filter bar', '\\']])}
     ${g('Tabs', [['Library', 'Ctrl 1'], ['Retouch (eye swap)', 'Ctrl 2  Q'], ['Crop', 'Ctrl 3  R'], ['Orders', 'Ctrl 4'], ['Composite', 'Ctrl 5'], ['Extract', 'Ctrl 6']])}
@@ -1594,6 +1686,8 @@ function bindEvents() {
   });
 
   $('#survey').addEventListener('click', e => {
+    if (e.target.closest('[data-auto]')) return AutoSv.toggle();
+    const go = e.target.closest('[data-auto-go]'); if (go) return AutoSv.show(AutoSv.i + +go.dataset.autoGo);
     const tile = e.target.closest('.sv'); if (!tile) return;
     const id = +tile.dataset.id; const a = e.target.closest('[data-act]');
     if (a) { S.active = id; return cellAction(id, a.dataset.act, +a.dataset.v); }
@@ -1701,6 +1795,8 @@ function onKey(e) {
   if (k === 't' && e.shiftKey) { S.panels.toolbar = !S.panels.toolbar; savePrefs(); return renderAll(); }
   if (e.key === '\\') { S.panels.filterbar = !S.panels.filterbar; savePrefs(); return renderAll(); }
   if (!S.photos.length) return;
+  if (k === 'n' && e.shiftKey && !S.fs) { if (S.module !== 'library') setModule('library'); return AutoSv.toggle(); }
+  if (S.module === 'library' && S.mode === 'survey' && AutoSv.on && !S.fs && AutoSv.key(e, k)) { e.preventDefault(); return; }
   const dg = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
   if (dg) { e.preventDefault(); const n = +dg[1]; return n <= 5 ? mark('rating', n, e.shiftKey) : mark('label', LABELS[n - 6], e.shiftKey); }
   switch (e.key) {

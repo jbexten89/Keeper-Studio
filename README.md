@@ -152,6 +152,14 @@ price, keepsakes are one price, and a Memory Mate is built from an individual
   5–30% in from both sides of the group framing, plus the middle. Line the
   team's outer edges up on the same color; while adjusting, the arrows move
   0.1% (Shift 1%).
+* **Survey · Auto:** in Survey (N), the Auto button (or Shift N) shows one
+  person's frames at a time. Frames come seconds apart and the next person takes
+  longer to step up, so photos are grouped by the gaps in capture time (and
+  wherever team-photo marking starts or stops). Press B on your pick (two when
+  you need the no-glasses frame too), then → or Enter for the next person, ← to
+  go back, ↑ ↓ to move between frames. S splits a group at the frame you're on,
+  J joins it with the next; fixes are kept per folder. The filmstrip underline
+  shows each group: blue current, green picked, amber team photo.
 * **PDF previews:** Matching sheets and Envelopes open in a preview window
   first (the whole page, with page arrows, zoom and print). *Save PDF…* keeps
   it where you choose; *Open in PDF app* opens it in your own viewer. Shoot
