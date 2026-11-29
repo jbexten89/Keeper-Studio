@@ -470,7 +470,8 @@ def _summary(b) -> dict:
     orders = [_decorate(o, cat) for o in book.orders(sid)]
     title, sub = _report_titles({"shoot_id": sid}, "Shoot summary")
     extras = [{**e, "summary": X.summary(e, _team_photos(sid)), "who": X.who(e)} for e in book.extras(sid)]
-    return {"title": title, "subtitle": sub, "sections": R.shoot_summary(orders, cat, shoot, extras)}
+    unit = A.unit_lab_cents(cat, M.order_cost_cents)
+    return {"title": title, "subtitle": sub, "sections": R.shoot_summary(orders, cat, shoot, extras, unit)}
 
 
 def r_summary(b):

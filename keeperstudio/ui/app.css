@@ -1083,3 +1083,15 @@ textarea:focus{border-color:var(--accent)}
 .mer-prog .bar i{display:block;height:100%;background:var(--accent);transition:width .25s}
 .mer-prog .mp-msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
 .mer-prog .pct{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Analysis: Most profitable */
+.an-card.mp h4 .h-note{text-transform:none;letter-spacing:0}
+.mp-wins{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.mp-win{background:var(--raised);border-radius:6px;padding:8px 11px;min-width:0}
+.mp-win i{font-style:normal;color:var(--muted);font-size:12px;display:block}.mp-win b{font-weight:500;font-size:18px;display:block;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-win s{text-decoration:none;color:var(--muted);font-size:12px}
+.mp-kind{color:var(--cat);font-size:11.5px;white-space:nowrap}
+.mp-t th.click{cursor:pointer;user-select:none}.mp-t th.on{color:var(--text)}
+.mp-t .mp-n{display:inline-block;width:20px}
+.mp-t td.mp-bar,.mp-t th.mp-bar{width:18%;text-align:left}.mp-t .sh{display:inline-block;width:100%;height:8px;background:var(--raised);border-radius:3px;vertical-align:middle;overflow:hidden}.mp-t .sh i{display:block;height:100%;background:#46C77F}
+.mp-t td:nth-child(2),.mp-t th:nth-child(2){text-align:left;padding-left:14px}

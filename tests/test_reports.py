@@ -43,6 +43,10 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(teams, ["9th Grade", "JV", "TOTAL"])
         sold = {r["cells"][0]: r["cells"][2] for r in secs["What sold"]["rows"]}
         self.assertEqual((sold["Package F"], sold["Package G"]), ("1", "1"))
+        ranked = {s["heading"]: s for s in R.shoot_summary(decorated, CAT, {}, None, {"pkg-f": 167, "pkg-g": 1400})}
+        rows = [r["cells"] for r in ranked["What sold"]["rows"] if r["kind"] == "row"]
+        self.assertEqual([r[0] for r in rows[:2]], ["Package F", "Package G"])  # $16.33 profit beats $1.00
+        self.assertEqual(rows[1][4:], ["$14.00", "$1.00", "6.7%"])
         self.assertIn("Still owed", secs)  # Riley and Sam haven't paid
         self.assertEqual(len([r for r in secs["Still owed"]["rows"] if r["kind"] == "row"]), 2)
         with tempfile.TemporaryDirectory() as d:

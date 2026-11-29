@@ -173,7 +173,8 @@ def _pct(part: int, whole: int) -> str:
     return f"{100 * part / whole:.1f}%" if whole else "—"
 
 
-def shoot_summary(orders: list[dict], catalog, shoot: dict, extras: list[dict] | None = None) -> list[dict]:
+def shoot_summary(orders: list[dict], catalog, shoot: dict, extras: list[dict] | None = None,
+                  unit_lab: dict | None = None) -> list[dict]:
     """The whole shoot on a few pages: totals, teams, payments, what sold, prints, who owes.
 
     `orders` carry their `summary` (order_routes adds the lab estimate to it).
@@ -260,13 +261,24 @@ def shoot_summary(orders: list[dict], catalog, shoot: dict, extras: list[dict] |
             sold[l["product_id"]][2] += l["qty"]
             sold[l["product_id"]][3] += l["line_cents"]
     kinds = {"package": "Package", "alacarte": "A la carte", "misc": "Keepsake"}
-    srows = []
-    for pid in [p.id for p in catalog.products if p.id in sold]:
-        name, typ, q, c = sold[pid]
-        srows.append(row(name, kinds.get(typ, typ), q, _money(c), _pct(c, sales)))
-    srows.append(tot("TOTAL", "", sum(v[2] for v in sold.values()), _money(sum(v[3] for v in sold.values())), ""))
-    sections.append({"heading": "What sold", "head": ["Item", "Kind", "Qty", "Sales", "Share"],
-                     "align": ["text", "text", "num", "money", "money"], "rows": srows})
+    # Ranked by profit after the estimated lab cost of each item (unit_lab: one of each).
+    unit_lab = unit_lab or {}
+    items = []
+    for pid, (name, typ, q, c) in sold.items():
+        each = unit_lab.get(pid)
+        lab_c = None if each is None else each * q
+        items.append((name, typ, q, c, lab_c, None if lab_c is None else c - lab_c))
+    items.sort(key=lambda r: (r[5] is None, -(r[5] or 0), -r[3]))
+    srows = [row(n, kinds.get(t, t), q, _money(c), "—" if l is None else _money(l),
+                 "—" if pr is None else _money(pr), "—" if pr is None else _pct(pr, c))
+             for n, t, q, c, l, pr in items]
+    t_l = sum(r[4] or 0 for r in items)
+    t_p = sum(r[5] or 0 for r in items)
+    t_s = sum(r[3] for r in items)
+    srows.append(tot("TOTAL", "", sum(r[2] for r in items), _money(t_s), _money(t_l), _money(t_p), _pct(t_p, t_s)))
+    sections.append({"heading": "What sold",
+                     "head": ["Item", "Kind", "Qty", "Sales", "Lab", "Profit", "Profit %"],
+                     "align": ["text", "text", "num", "money", "money", "money", "money"], "rows": srows})
 
     prints: dict[str, int] = {}
     misc: dict[str, int] = {}
