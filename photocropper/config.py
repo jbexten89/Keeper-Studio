@@ -13,6 +13,21 @@ import yaml
 
 from .geometry import amplification
 
+
+def _model_file(p: Path) -> str:
+    """The model beside config.yaml; if that folder is missing (an incomplete unzip),
+    the copy built into the program instead."""
+    p = p.resolve()
+    if p.is_file():
+        return str(p)
+    import sys
+    for base in (getattr(sys, "_MEIPASS", None), Path(__file__).resolve().parent.parent):
+        if base:
+            alt = Path(base) / "models" / p.name
+            if alt.is_file():
+                return str(alt)
+    return str(p)
+
 # Above this, a small crown-estimate error becomes a large framing error.
 AMPLIFICATION_WARN_THRESHOLD = 12.0
 
@@ -118,7 +133,7 @@ def load(path: Path) -> Config:
     model_path = detector.get("model_path")
     if model_path is not None:
         # Resolve relative to the config file so runs work from any cwd.
-        detector["model_path"] = str((path.parent / str(model_path)).resolve())
+        detector["model_path"] = _model_file(path.parent / str(model_path))
 
     framing = dict(_require(raw, "framing", "config"))
     eye_line = _fraction(_require(framing, "eye_line_fraction", "framing"), "framing.eye_line_fraction")
@@ -149,7 +164,7 @@ def load(path: Path) -> Config:
     pose = dict(raw.get("pose") or {})
     pose_model = pose.get("model_path")
     pose_model_path = (
-        str((path.parent / str(pose_model)).resolve()) if pose_model is not None else None
+        _model_file(path.parent / str(pose_model)) if pose_model is not None else None
     )
     if balance_feet and pose_model_path is None:
         raise ConfigError(
@@ -333,7 +348,7 @@ def load(path: Path) -> Config:
     segment = dict(raw.get("segment") or {})
     segment_model = segment.get("model_path")
     segment_model_path = (
-        str((path.parent / str(segment_model)).resolve()) if segment_model is not None else None
+        _model_file(path.parent / str(segment_model)) if segment_model is not None else None
     )
     if landscape_enabled and segment_model_path is None:
         raise ConfigError(

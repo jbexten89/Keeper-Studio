@@ -39,6 +39,10 @@ a = Analysis(
     pathex=[],
     binaries=mediapipe_libs + extra_bins,
     datas=[
+        # a second copy of the models inside the program, used if the models folder beside the exe is missing
+        ("models/face_landmarker.task", "models"),
+        ("models/pose_landmarker.task", "models"),
+        ("models/deeplab_v3.tflite", "models"),
         ("keeperstudio/ui/index.html", "ui"),
         ("keeperstudio/ui/app.css", "ui"),
         ("keeperstudio/ui/js/*.js", "ui/js"),
