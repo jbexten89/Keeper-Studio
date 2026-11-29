@@ -46,6 +46,16 @@ def _work_size(w: int, h: int) -> tuple[int, int]:
     return max(1, round(w * k)), max(1, round(h * k))
 
 
+def _src_image(path: str, size: tuple[int, int]) -> Image.Image:
+    """The photo exactly as Extract saw it. rembg turns the photo upright from its
+    camera orientation tag, so do the same; fall back to the raw pixels if only those fit."""
+    from PIL import ImageOps
+    raw = Image.open(_src(path))
+    up = ImageOps.exif_transpose(raw).convert("RGB")
+    img = up if up.size == size or raw.size != size else raw.convert("RGB")
+    return img if img.size == size else img.resize(size, Image.LANCZOS)
+
+
 def _ensure_auto(f: dict) -> Image.Image:
     """The model's mask; saved from the cut-out the first time."""
     if f["auto"].is_file():
@@ -61,9 +71,7 @@ def load(path: str, out_dir: str) -> dict:
     if not f["cut"].is_file():
         raise FileNotFoundError("Extract this photo first.")
     auto = _ensure_auto(f)
-    src = Image.open(_src(path)).convert("RGB")       # same pixels rembg saw (no rotation applied)
-    if src.size != auto.size:
-        src = src.resize(auto.size, Image.LANCZOS)
+    src = _src_image(path, auto.size)
     ww, wh = _work_size(*auto.size)
     tmp = Path(tempfile.gettempdir()) / "KeeperStudio refine"; tmp.mkdir(parents=True, exist_ok=True)
     key = f"{abs(hash((path, out_dir))) % 10**10}"
@@ -87,9 +95,7 @@ def _decode(data_url: str) -> Image.Image:
 
 def _compose(path: str, f: dict, auto: Image.Image, edits: Image.Image | None) -> None:
     """Finished cut-out = photo colours + (model mask + restored − erased)."""
-    src = Image.open(_src(path)).convert("RGB")
-    if src.size != auto.size:
-        src = src.resize(auto.size, Image.LANCZOS)
+    src = _src_image(path, auto.size)
     a = np.asarray(auto, np.int16)
     if edits is not None:
         e = np.asarray(edits.convert("RGB").resize(auto.size, Image.BILINEAR), np.int16)

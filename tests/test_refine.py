@@ -49,3 +49,27 @@ class Refine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RotatedPhoto(unittest.TestCase):
+    """Camera photos are often stored sideways with an orientation tag; Extract's cut-out is upright."""
+    def test_uses_the_upright_photo(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            (d / "out").mkdir()
+            raw = Image.new("RGB", (400, 300), (0, 0, 255)); raw.paste((255, 0, 0), (0, 0, 200, 300))  # left half red
+            ex = Image.Exif(); ex[0x0112] = 6                                                        # rotate 90° to view
+            raw.save(d / "b.jpg", exif=ex)
+            from PIL import ImageOps
+            up = ImageOps.exif_transpose(Image.open(d / "b.jpg")).convert("RGB")
+            self.assertEqual(up.size, (300, 400))
+            cut = up.copy(); cut.putalpha(255); cut.save(d / "out" / "b.png")
+            r = refine.load(str(d / "b.jpg"), str(d / "out"))
+            self.assertEqual((r["w"], r["h"]), (300, 400))
+            got = np.asarray(Image.open(r["src"]).convert("RGB"), np.int16)
+            self.assertLess(np.abs(got - np.asarray(up, np.int16)).mean(), 8)
+            refine.save(str(d / "b.jpg"), str(d / "out"), png_url(Image.new("RGB", (300, 400), (0, 0, 0))))
+            done = np.asarray(Image.open(d / "out" / "b.png").convert("RGB"), np.int16)
+            self.assertLess(np.abs(done - np.asarray(up, np.int16)).mean(), 8)
+        finally:
+            shutil.rmtree(d)
