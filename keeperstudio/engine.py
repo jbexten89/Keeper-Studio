@@ -1220,8 +1220,56 @@ def available_memory_gb() -> float | None:
     return None
 
 
+# The extraction model stays loaded between runs: loading it and preparing it
+# for the CPU is the slow part of the first extraction, not a download.
+_SESSION: dict = {"quality": None, "session": None}
+_SESSION_LOCK = threading.Lock()
+
+
+def _cut_session(quality: str):
+    """The loaded model for quality, loading it (and running it once so the
+    first real photo is quick) when it isn't loaded yet. Only one is kept."""
+    with _SESSION_LOCK:
+        if _SESSION["quality"] == quality and _SESSION["session"] is not None:
+            return _SESSION["session"]
+        from photoextractor import core
+        _SESSION.update(quality=None, session=None)           # free the other one first
+        home = paths.rembg_model_home()
+        home.mkdir(parents=True, exist_ok=True)
+        session = core.make_session(str(home), _cut_model(quality)["name"])
+        try:
+            from PIL import Image
+            from rembg import remove
+            remove(Image.new("RGB", (64, 64), (128, 128, 128)), session=session)
+        except Exception:  # noqa: BLE001 - the warm-up is only a head start
+            pass
+        _SESSION.update(quality=quality, session=session)
+        return session
+
+
+def cutout_loaded(quality: str) -> bool:
+    return _SESSION["quality"] == quality and _SESSION["session"] is not None
+
+
+def warm_cutout(quality: str) -> dict:
+    """Start loading the model in the background (when it's downloaded), so
+    it's ready by the time Extract is clicked."""
+    quality = quality if quality in CUT_MODELS else "best"
+    if cutout_model_ready(quality) and not cutout_loaded(quality) and not _SESSION_LOCK.locked():
+        threading.Thread(target=lambda: _safe_warm(quality), daemon=True).start()
+    return {"loaded": cutout_loaded(quality)}
+
+
+def _safe_warm(quality: str) -> None:
+    try:
+        _cut_session(quality)
+    except Exception:  # noqa: BLE001 - Extract will load it and report the problem
+        pass
+
+
 def cutout_status() -> dict:
     return {"ready": {q: cutout_model_ready(q) for q in CUT_MODELS},
+            "loaded": {q: cutout_loaded(q) for q in CUT_MODELS},
             "models": {q: {k: m[k] for k in ("label", "mb", "ram_gb")} for q, m in CUT_MODELS.items()},
             "free_gb": available_memory_gb(), "model_dir": str(paths.rembg_model_home())}
 
@@ -1268,13 +1316,11 @@ def start_cutout(photo_paths: list[str], out_dir: str, quality: str = "best") ->
 
     def work(job):
         from photoextractor import core
-        home = paths.rembg_model_home()
-        home.mkdir(parents=True, exist_ok=True)
         if not cutout_model_ready(quality) and not _download_model(quality, job):
             return {"out_dir": out_dir, "ok": 0, "cancelled": True}
-        m = _cut_model(quality)
-        job.update(message=f"Loading the {m['label']} model…", busy=True)
-        session = core.make_session(str(home), m["name"])
+        if not cutout_loaded(quality):
+            job.update(message=f"Loading the {_cut_model(quality)['label']} model (once per session)…", busy=True)
+        session = _cut_session(quality)
         job.update(message="", busy=False)
         out = Path(out_dir)
         ok = 0

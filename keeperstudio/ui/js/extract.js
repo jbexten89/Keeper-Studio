@@ -12,6 +12,7 @@ const Cut = {
   async refresh() {
     if (!this.qLoaded) { this.qLoaded = true; const q = await DB.get('kv', 'cutout|quality').catch(() => null); if (q === 'best' || q === 'fast') this.quality = q; }
     try { this.status = await api('/api/cutout/status', {}); this.ready = !!this.status.ready[this.quality]; } catch {}
+    this.warm();
     if (this.outDir && S.photos.length) {
       try { this.existing = (await api('/api/cutout/existing', { paths: S.photos.map(p => p.path), out_dir: this.outDir })).existing; } catch {}
       try { this.refined = Object.fromEntries((await api('/api/refine/info', { paths: Object.keys(this.existing), out_dir: this.outDir })).refined.map(p => [p, true])); } catch {}
@@ -21,7 +22,9 @@ const Cut = {
   // With photos selected, Extract works on the selection, not the whole filmstrip.
   enter() { if (S.selected.size && !this.job) this.scope = 'selected'; this.refresh(); this.render(); },
   render() { renderView(); renderLeft(); renderRight(); },
-  setQuality(q) { this.quality = q; DB.put('kv', 'cutout|quality', q).catch(() => {}); this.ready = this.status ? !!this.status.ready[q] : null; renderLeft(); },
+  // Load the model in the background while you pick photos, so Extract starts right away.
+  warm() { if (this.ready && !this.job) api('/api/cutout/warm', { quality: this.quality }).catch(() => {}); },
+  setQuality(q) { this.quality = q; DB.put('kv', 'cutout|quality', q).catch(() => {}); this.ready = this.status ? !!this.status.ready[q] : null; this.warm(); renderLeft(); },
   qualityHTML() {
     const st = this.status, m = st && st.models[this.quality], free = st && st.free_gb;
     const about = this.quality === 'best'

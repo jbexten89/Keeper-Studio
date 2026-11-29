@@ -426,6 +426,10 @@ def r_cutout_run(b):
     return {"job": engine.start_cutout(b["paths"], b["out_dir"], b.get("quality") or "best").id}
 
 
+def r_cutout_warm(b):
+    return engine.warm_cutout(b.get("quality") or "best")
+
+
 def r_cutout_existing(b):
     out = Path(b["out_dir"])
     return {"existing": {p: str(out / f"{Path(p).stem}.png") for p in b["paths"] if (out / f"{Path(p).stem}.png").is_file()}}
@@ -466,7 +470,7 @@ ROUTES = {
     "/api/export": r_export, "/api/job/cancel": r_job_cancel,
     "/api/composite/defaults": r_comp_defaults, "/api/composite/order": r_comp_order,
     "/api/composite/build": r_comp_build,
-    "/api/cutout/status": r_cutout_status, "/api/cutout/run": r_cutout_run,
+    "/api/cutout/status": r_cutout_status, "/api/cutout/run": r_cutout_run, "/api/cutout/warm": r_cutout_warm,
     "/api/cutout/existing": r_cutout_existing, "/api/refine/load": r_refine_load, "/api/refine/save": r_refine_save,
     "/api/refine/reset": r_refine_reset, "/api/refine/info": r_refine_info,
     **order_routes.ROUTES,
