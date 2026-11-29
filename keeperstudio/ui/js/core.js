@@ -1756,7 +1756,7 @@ function bindEvents() {
   });
   window.addEventListener('pointercancel', () => { tDrag = null; document.body.classList.remove('team-dragging'); tClear(); });
 
-  document.addEventListener('keyup', e => { const c = e.getModifierState && e.getModifierState('CapsLock'); if (c !== S.caps) { S.caps = c; syncToolbar(); } });
+  document.addEventListener('keyup', e => { if (S.module === 'cutout') Rf.keyup(e); const c = e.getModifierState && e.getModifierState('CapsLock'); if (c !== S.caps) { S.caps = c; syncToolbar(); } });
   document.addEventListener('keydown', onKey);
 }
 function onKey(e) {
@@ -1764,6 +1764,7 @@ function onKey(e) {
   if (caps !== S.caps) { S.caps = caps; syncToolbar(); }
   const t = e.target; const tag = t.tagName;
   const typing = (tag === 'INPUT' && !['range', 'checkbox', 'radio'].includes(t.type)) || tag === 'TEXTAREA' || tag === 'SELECT';
+  if (S.module === 'cutout' && Rf.on && !typing && $('#modal').classList.contains('hidden') && Rf.key(e, (e.key || '').toLowerCase())) { e.preventDefault(); return; }
   if (modalOpen()) {
     if (e.key === 'Escape') closeModal();
     else if (e.key === 'Enter' && tag !== 'TEXTAREA' && tag !== 'SELECT') { const ok = $('.modal-card [data-ok]'); if (ok && !ok.hidden && !ok.disabled) { e.preventDefault(); ok.click(); } }

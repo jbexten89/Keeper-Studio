@@ -1284,6 +1284,8 @@ def start_cutout(photo_paths: list[str], out_dir: str, quality: str = "best") ->
             job.update(current=Path(p).name)
             try:
                 dest = core.extract(session, Path(_src(p)), out)  # retouched copy when there is one
+                from . import refine
+                refine.after_extract(p, str(out))                  # put any hand fixes back on
                 ok += 1
                 job.add_item({"path": p, "output": str(dest)})
             except MemoryError:

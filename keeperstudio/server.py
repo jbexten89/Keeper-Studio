@@ -431,6 +431,26 @@ def r_cutout_existing(b):
     return {"existing": {p: str(out / f"{Path(p).stem}.png") for p in b["paths"] if (out / f"{Path(p).stem}.png").is_file()}}
 
 
+def r_refine_load(b):
+    from . import refine
+    return refine.load(b["path"], b["out_dir"])
+
+
+def r_refine_save(b):
+    from . import refine
+    return refine.save(b["path"], b["out_dir"], b["edits"])
+
+
+def r_refine_reset(b):
+    from . import refine
+    return refine.reset(b["path"], b["out_dir"])
+
+
+def r_refine_info(b):
+    from . import refine
+    return {"refined": [p for p in b["paths"] if refine.has_edits(p, b["out_dir"])]}
+
+
 ROUTES = {
     "/api/hello": r_hello, "/api/update-check": r_update_check, "/api/open-url": r_open_url, "/api/recent-forget": r_recent_forget,
     "/api/work/status": r_work_status, "/api/work/save": r_work_save, "/api/work/restore": r_work_restore,
@@ -447,7 +467,8 @@ ROUTES = {
     "/api/composite/defaults": r_comp_defaults, "/api/composite/order": r_comp_order,
     "/api/composite/build": r_comp_build,
     "/api/cutout/status": r_cutout_status, "/api/cutout/run": r_cutout_run,
-    "/api/cutout/existing": r_cutout_existing,
+    "/api/cutout/existing": r_cutout_existing, "/api/refine/load": r_refine_load, "/api/refine/save": r_refine_save,
+    "/api/refine/reset": r_refine_reset, "/api/refine/info": r_refine_info,
     **order_routes.ROUTES,
 }
 

@@ -160,6 +160,15 @@ price, keepsakes are one price, and a Memory Mate is built from an individual
   go back, ↑ ↓ to move between frames. S splits a group at the frame you're on,
   J joins it with the next; fixes are kept per folder. The filmstrip underline
   shows each group: blue current, green picked, amber team photo.
+* **Extract · Fine-tune:** after extracting, **Fine-tune…** opens brushes on the
+  cut-out. **Restore (R)** paints parts back from the photo, **Erase (E)** paints
+  them away, **X** swaps. Edge-aware is on: the brush only takes colours close to
+  the spot under its centre, so it follows an arm or hair edge (hold **Alt** for a
+  plain brush; Tolerance sets how close). View it as Red (cut-away shaded),
+  Checker, Black or White; hold **\\** for the original. `[ ]` size, Shift+`[ ]`
+  softness, wheel zoom, Space-drag pan, F fit, Ctrl+Z/Y, Enter save. Your fixes
+  live in a hidden `.refine` folder beside the cut-outs; re-running Extract puts
+  them back on, and **Start over** drops them.
 * **PDF previews:** Matching sheets and Envelopes open in a preview window
   first (the whole page, with page arrows, zoom and print). *Save PDF…* keeps
   it where you choose; *Open in PDF app* opens it in your own viewer. Shoot

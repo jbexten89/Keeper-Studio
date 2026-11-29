@@ -1859,6 +1859,8 @@ function bindModuleEvents() {
       else if (name === 'cutScope') { Cut.scope = v; renderLeft(); }
       else if (name === 'cutQuality') Cut.setQuality(v);
       else if (name === 'cutView') { Cut.view = v; renderView(); }
+      else if (name === 'rfMode') Rf.setMode(v);
+      else if (name === 'rfView') Rf.setView(v);
       else if (name === 'ordView') Ord.setView(v);
       else if (name === 'anScope') { Ord.anScope = v; renderView(); }
       else if (name === 'merDelivery') { Ord.merSet('delivery', v).then(() => Ord.syncShipping(v === 'pickup' ? 0 : null)); }
@@ -1940,10 +1942,12 @@ function bindModuleEvents() {
       const tm = !S.suppressTeamClick && t.closest('[data-oteam]'); if (tm) { Ord.pickTeam(tm.dataset.oteam); return; }
       const ash = t.closest('[data-anshoot]'); if (ash) { Ord.anScope = 'shoot'; Ord.pickShoot(+ash.dataset.anshoot); return; }
     }
+    const rf = t.closest('[data-rf]');
+    if (rf && !rf.disabled) { const a = rf.dataset.rf; if (a === 'undo') Rf.swapPatch(Rf.s.undo, Rf.s.redo); else if (a === 'redo') Rf.swapPatch(Rf.s.redo, Rf.s.undo); else if (a === 'reset') Rf.reset(); else if (a === 'save') Rf.save(false); else if (a === 'close') Rf.close(); return; }
     const cu = t.closest('[data-cut]');
     if (cu) {
       const a = cu.dataset.cut;
-      if (a === 'run') Cut.run(); else if (a === 'open-out') reveal(Cut.outDir);
+      if (a === 'run') Cut.run(); else if (a === 'open-out') reveal(Cut.outDir); else if (a === 'refine') Rf.open();
       else if (a === 'reveal-one') reveal(Cut.existing[(S.byId.get(S.active) || {}).path]);
       else if (a === 'out-change') { const p = await pickPath('folder', { initial: Cut.outDir || S.root || '' }); if (p) Cut.setOut(p, true); }
       else if (a === 'out-default') Cut.setOut(S.root ? `${S.root}_cutouts` : '', false);
@@ -1957,6 +1961,8 @@ function bindModuleEvents() {
     });
     $(sel).addEventListener('change', e => { const r = e.target.closest('[data-range]'); if (r) Crop.saveSettings({ [r.dataset.range]: +r.value }); });
   });
+  $('#right').addEventListener('input', e => { const z = e.target.closest('[data-rf-size]'); if (z) Rf.setSize(+z.value); const sf2 = e.target.closest('[data-rf-soft]'); if (sf2) Rf.setSoft(+sf2.value); const tl = e.target.closest('[data-rf-tol]'); if (tl) Rf.setTol(+tl.value); });
+  $('#right').addEventListener('change', e => { const ed = e.target.closest('[data-rf-edge]'); if (ed) { Rf.edge = ed.checked; renderRight(); Rf.draw(); } });
   $('#right').addEventListener('input', e => { const r = e.target.closest('[data-straight]'); if (r) Crop.livePreview(+r.value); const b = e.target.closest('[data-rt-size]'); if (b) Ret.setSize(+b.value); const sf = e.target.closest('[data-rt-soft]'); if (sf) Ret.setSoft(+sf.value);
     const op = e.target.closest('[data-rt-op]'); if (op) { Ret.opacity = +op.value; $('#rtOpVal').textContent = op.value + '%'; Ret.draw(); }
     const aj = e.target.closest('[data-rt-adj]'); if (aj && aj.value !== '') Ret.setAdj(aj.dataset.rtAdj, +aj.value); });
