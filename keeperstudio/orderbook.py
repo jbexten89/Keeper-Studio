@@ -97,6 +97,8 @@ class OrderBook:
         cols = {r["name"] for r in self._db.execute("PRAGMA table_info(shoots)")}
         if "shipping_cents" not in cols:
             self._db.execute("ALTER TABLE shoots ADD COLUMN shipping_cents INTEGER NOT NULL DEFAULT 0")
+        if "prices" not in cols:  # the price list the shoot was sold at (prices.yaml text)
+            self._db.execute("ALTER TABLE shoots ADD COLUMN prices TEXT NOT NULL DEFAULT ''")
         if "discount_pct" not in cols:  # a Meridian promo code for this shoot's order
             self._db.execute("ALTER TABLE shoots ADD COLUMN discount_pct REAL NOT NULL DEFAULT 0")
         if "prepaid" not in cols:  # families pay inside the envelope on picture day
@@ -160,7 +162,7 @@ class OrderBook:
             self._db.execute("UPDATE shoots SET folder=? WHERE id=?", (str(folder or ""), int(sid)))
             self._db.commit()
 
-    SHOOT_KEYS = ("name", "date", "season", "notes", "archived", "shipping_cents", "discount_pct", "prepaid", "team_order", "created", "uid", "changed", "hours", "team_list", "school")
+    SHOOT_KEYS = ("name", "date", "season", "notes", "archived", "shipping_cents", "discount_pct", "prices", "prepaid", "team_order", "created", "uid", "changed", "hours", "team_list", "school")
 
     HOUR_PARTS = ("shoot", "edit", "lab", "delivery")
 
@@ -266,6 +268,17 @@ class OrderBook:
         """What Meridian charged to ship the shoot's order, typed in by hand."""
         with self._lock:
             self._db.execute("UPDATE shoots SET shipping_cents=? WHERE id=?", (max(0, int(cents)), int(sid)))
+            self._db.commit()
+
+    def shoot_prices(self, sid: int) -> str:
+        with self._lock:
+            r = self._db.execute("SELECT prices FROM shoots WHERE id=?", (int(sid),)).fetchone()
+        return (r["prices"] or "") if r else ""
+
+    def set_prices(self, sid: int, text: str) -> None:
+        """Lock the shoot to this price list (prices.yaml text)."""
+        with self._lock:
+            self._db.execute("UPDATE shoots SET prices=? WHERE id=?", (text or "", int(sid)))
             self._db.commit()
 
     def set_discount(self, sid: int, pct: float) -> None:

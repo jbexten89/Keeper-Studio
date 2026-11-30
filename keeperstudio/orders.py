@@ -125,12 +125,19 @@ def content_label(size: str, qty: int) -> str:
     return f"{qty} - {s['label'] if qty == 1 else s['plural']}"
 
 
-def load_catalog(path: Path | None) -> Catalog:
-    """Read prices.yaml. A missing or broken file falls back to the packet's prices."""
+def load_catalog(path: Path | None, text: str | None = None) -> Catalog:
+    """Read prices.yaml (or its text, as a shoot keeps it). A missing or broken file
+    falls back to the packet's prices."""
     import yaml
     warnings: list[str] = []
     data = None
-    if path and Path(path).is_file():
+    if text is not None:
+        try:
+            data = yaml.safe_load(text)
+        except Exception as exc:
+            warnings.append(f"The shoot's prices could not be read ({exc}); using the packet's prices.")
+        path = path or Path("shoot prices")
+    elif path and Path(path).is_file():
         try:
             data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
         except Exception as exc:

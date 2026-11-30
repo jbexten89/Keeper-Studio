@@ -14,15 +14,16 @@ const Ord = {
   sel: null, draft: null, view: 'orders', lab: null, crops: '', onePer: true, building: false, mer: null, merBusy: false,
   saveT: null, state: '', err: false, undo: null, last: {}, stems: null, stemsKey: '', multi: new Set(), anchor: null,
   async load() {
-    await this.loadCatalog();
     try { this.shoots = (await api('/api/orders/shoots', {})).shoots; } catch { this.shoots = []; }
     const [last, one] = await Promise.all([DB.get('kv', 'orders|shoot').catch(() => null), DB.get('kv', 'orders|oneper').catch(() => null)]);
     if (one === false) this.onePer = false;
     this.sid = this.shoots.some(s => s.id === last) ? last : (this.shoots.find(s => !s.archived) || {}).id || null;
+    await this.loadCatalog();
     if (this.sid) await this.refresh();
   },
+  // Each shoot sells at the prices it was created with; the price list editor changes new shoots.
   async loadCatalog() {
-    try { const r = await api('/api/orders/catalog', {}); this.cat = r.catalog; this.pricesPath = r.prices_path; } catch {}
+    try { const r = await api('/api/orders/catalog', this.sid ? { shoot_id: this.sid } : {}); this.cat = r.catalog; this.pricesPath = r.prices_path; this.pricesCurrent = r.prices_current !== false; } catch {}
   },
   shoot() { return this.shoots.find(s => s.id === this.sid) || null; },
   products(type) { return this.cat ? this.cat.products.filter(p => p.type === type) : []; },
@@ -697,6 +698,7 @@ const Ord = {
       <div style="display:flex;gap:12px"><label class="fld" style="flex:1"><span>Picture day</span><input id="shDate" type="date" value="${esc(s.date)}"></label>
       <label class="fld" style="flex:1"><span>Season</span><input id="shSeason" value="${esc(s.season)}" placeholder="Winter 2026"></label></div>
       <label class="fld"><span>Notes</span><textarea id="shNotes" rows="3">${esc(s.notes)}</textarea></label>
+      ${isNew ? '<p class="muted small" style="margin:2px 0 6px">The shoot sells at your current price list and keeps those prices, even if you change the price list later.</p>' : s.id === this.sid && !this.pricesCurrent ? `<div class="banner amber inline" style="margin:4px 0 8px;display:flex;align-items:center;gap:10px"><span style="flex:1">This shoot sells at the prices it was created with. Your price list has changed since.</span><button class="btn sm" id="shReprice">Use current prices…</button></div>` : '<p class="muted small" style="margin:2px 0 6px">Prices: your current price list (kept with this shoot).</p>'}
       <label class="chk" style="margin:4px 0 2px"><input type="checkbox" id="shPrepaid" ${s.prepaid ? 'checked' : ''}> Families pay on picture day <span class="muted small">— envelopes count as paid in full unless you type what they paid or mark them Unpaid</span></label>
       <div class="m-actions">${isNew ? '' : `<button class="btn" id="shDel" style="margin-right:auto">Delete…</button><button class="btn" id="shArch">${s.archived ? 'Unarchive' : 'Archive'}</button>`}<button class="btn" data-close>Cancel</button><button class="btn primary" data-ok>${isNew ? 'Create' : 'Save'}</button></div>`, card => {
       const go = async extra => {
@@ -707,6 +709,10 @@ const Ord = {
       $('[data-ok]', card).addEventListener('click', () => go({}));
       $('#shName', card).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go({}); } });
       const arch = $('#shArch', card); if (arch) arch.addEventListener('click', () => go({ archived: !s.archived }));
+      const rp = $('#shReprice', card);
+      if (rp) rp.addEventListener('click', () => { closeModal(); confirmDialog(`Use current prices for ${s.name}?`, `Every envelope in this shoot is re-totaled at your current price list. Families who already paid may show as owing (or getting change). Use it for a shoot you haven't sold yet.`, 'Use current prices', async () => {
+        try { await api('/api/orders/shoot-reprice', { shoot_id: s.id }); await this.loadCatalog(); await this.refresh(); this.render(); toast(`${esc(s.name)} now uses your current prices`, 3000); } catch (e) { toast(esc(e.message)); }
+      }); });
       const del = $('#shDel', card);
       if (del) del.addEventListener('click', () => { closeModal(); confirmDialog(`Delete ${s.name}?`, `This deletes the shoot and its ${plural(s.n || 0, 'envelope')}. A copy of the order book from earlier today is kept in Keeper Studio's backups folder.`, 'Delete shoot', async () => {
         try { this.shoots = (await api('/api/orders/shoot/delete', { id: s.id })).shoots; } catch (e) { return toast(esc(e.message)); }
@@ -718,7 +724,7 @@ const Ord = {
     await this.flush();
     this.sid = id; this.sel = null; this.draft = null; this.team = 'all'; this.q = ''; this.lab = null; this.crops = '';
     if (id) DB.put('kv', 'orders|shoot', id).catch(() => {});
-    this.d = null; await this.refresh(); this.render();
+    this.d = null; await this.loadCatalog(); await this.refresh(); this.render();
     if (this.view === 'lab') this.loadLab();
   },
   ask(title, label, value, note = '') {
@@ -814,7 +820,7 @@ const Ord = {
     } catch (e) { toast(esc(e.message), 6000); }
   },
   async openPrices() {
-    try { const r = await api('/api/orders/open-prices', {}); toast(`Opened ${esc(r.path)} — save it and come back; prices update by themselves.`, 6000); }
+    try { const r = await api('/api/orders/open-prices', {}); toast(`Opened ${esc(r.path)} — save it and come back. New shoots use the new prices; shoots you already have keep the prices they were sold at (Shoot… → Use current prices to change one).`, 9000); }
     catch (e) { toast(esc(e.message)); }
   },
   selectOrdered() {

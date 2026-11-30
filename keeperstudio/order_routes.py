@@ -35,7 +35,55 @@ def prices_path() -> Path:
     return p
 
 
-def catalog() -> O.Catalog:
+_shoot_cats: dict = {}
+
+
+def catalog(sid=None) -> O.Catalog:
+    """The price list. With a shoot: the prices that shoot was sold at, so raising prices
+    later never changes what past envelopes cost. Meridian's lab codes always come from
+    the current list (they're about ordering, not what families paid)."""
+    cur = _current_catalog()
+    if sid in (None, "", "all"):
+        return cur
+    try:
+        text = book.shoot_prices(int(sid))
+    except (TypeError, ValueError, AttributeError):
+        text = ""
+    if not text:  # a shoot made some other way (a restored shoot file): lock it now
+        try:
+            book.set_prices(int(sid), _prices_text())
+        except Exception:  # noqa: BLE001
+            pass
+        return cur
+    key = (hash(text), id(cur))
+    if key not in _shoot_cats:
+        c = O.load_catalog(None, text)
+        c.meridian_items = cur.meridian_items
+        if len(_shoot_cats) > 40:
+            _shoot_cats.clear()
+        _shoot_cats[key] = c
+    return _shoot_cats[key]
+
+
+def _prices_text() -> str:
+    try:
+        return prices_path().read_text(encoding="utf-8")
+    except OSError:
+        return O.DEFAULT_PRICES
+
+
+def lock_unpriced_shoots() -> int:
+    """Shoots from before prices were kept per shoot get today's price list, once."""
+    n = 0
+    text = _prices_text()
+    for s in book.shoots():
+        if not s.get("prices"):
+            book.set_prices(s["id"], text)
+            n += 1
+    return n
+
+
+def _current_catalog() -> O.Catalog:
     """prices.yaml, re-read whenever the file changes so an edit shows up without a restart."""
     global _cat
     p = prices_path()
@@ -52,6 +100,10 @@ def start() -> None:
     global book
     if book is None:
         book = OrderBook(paths.data_dir() / "orders.sqlite3", paths.data_dir() / "backups")
+        try:
+            lock_unpriced_shoots()
+        except Exception:  # noqa: BLE001 - never stop the order book opening
+            pass
 
 
 def _open_book():
@@ -140,7 +192,7 @@ def r_folder_import(b):
 
 _MUTATING = {"/api/orders/shoot/save", "/api/orders/save", "/api/orders/delete", "/api/orders/bulk", "/api/orders/bulk-pay",
              "/api/orders/restore", "/api/orders/team-photo", "/api/orders/rename-team", "/api/orders/team-order",
-             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping", "/api/orders/discount",
+             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping", "/api/orders/discount", "/api/orders/shoot-reprice",
              "/api/orders/import-web", "/api/orders/shoot-hours", "/api/orders/team-drop", "/api/orders/team-list-save", "/api/orders/school-set", "/api/orders/school-send", "/api/orders/school-mark-sent", "/api/orders/school-gmail"}
 
 
@@ -219,25 +271,44 @@ def _team_photos(sid: int) -> dict[str, str]:
 
 
 def r_catalog(b):
-    return {"catalog": catalog().to_json(), "prices_path": str(prices_path())}
+    sid = b.get("shoot_id")
+    out = {"catalog": catalog(sid).to_json(), "prices_path": str(prices_path())}
+    if sid:  # does the shoot sell at the current price list?
+        out["prices_current"] = book.shoot_prices(int(sid)) in ("", _prices_text())
+    return out
+
+
+def _shoots() -> list[dict]:
+    """Shoots for the screen, without each one's whole price list."""
+    return [{k: v for k, v in s.items() if k != "prices"} for s in book.shoots()]
 
 
 def r_shoots(b):
-    return {"shoots": book.shoots()}
+    return {"shoots": _shoots()}
 
 
 def r_shoot_save(b):
-    return {"shoot": book.save_shoot(b.get("shoot") or {}), "shoots": book.shoots()}
+    data = b.get("shoot") or {}
+    sh = book.save_shoot(data)
+    if not data.get("id"):  # a new shoot sells at today's price list
+        book.set_prices(sh["id"], _prices_text())
+    return {"shoot": {k: v for k, v in sh.items() if k != "prices"}, "shoots": _shoots()}
+
+
+def r_shoot_reprice(b):
+    """Move a shoot to the current price list (every envelope re-totals)."""
+    book.set_prices(int(b["shoot_id"]), _prices_text())
+    return {"ok": True}
 
 
 def r_shoot_delete(b):
     book.delete_shoot(int(b["id"]))
-    return {"shoots": book.shoots()}
+    return {"shoots": _shoots()}
 
 
 def r_list(b):
     sid = int(b["shoot_id"])
-    cat = catalog()
+    cat = catalog(sid)
     rows = [_decorate(o, cat) for o in book.orders(sid)]
     total = sum(o["summary"]["total_cents"] for o in rows)
     paid = sum(o["summary"]["paid_cents"] for o in rows)
@@ -476,7 +547,7 @@ def r_save(b):
     sid = int(b["shoot_id"])
     o = book.save_order(sid, b.get("order") or {})
     book.plan_team(sid, o.get("team"), o.get("coach"))
-    return {"order": _decorate(o, catalog())}
+    return {"order": _decorate(o, catalog(sid))}
 
 
 def r_bulk(b):
@@ -490,7 +561,7 @@ def r_bulk(b):
 def r_bulk_pay(b):
     """Mark many envelopes paid at once: cash/check/venmo/other = paid in full; "" = picture day; "none" = unpaid."""
     sid, ids, m = int(b["shoot_id"]), {int(i) for i in b.get("ids") or []}, str(b.get("method") or "").lower()
-    cat = catalog()
+    cat = catalog(sid)
     pays = [(o["id"], m, O.calculate(o["lines"], cat)["total_cents"] if m not in ("", "none") else 0)
             for o in book.orders(sid) if o["id"] in ids]
     return {"changed": book.set_payments(sid, pays)}
@@ -501,7 +572,8 @@ def r_delete(b):
 
 
 def r_restore(b):
-    return {"order": _decorate(book.restore_order(b["order"]), catalog())}
+    o = book.restore_order(b["order"])
+    return {"order": _decorate(o, catalog(o.get("shoot_id")))}
 
 
 def r_team_photo(b):
@@ -515,7 +587,7 @@ def r_rename_team(b):
 
 def r_price(b):
     """Live total for the editor, priced by the same code that prices saved orders."""
-    cat = catalog()
+    cat = catalog(b.get("shoot_id"))
     o = {"lines": b.get("lines") or [], "paid_cents": b.get("paid_cents") or 0, "team": b.get("team") or ""}
     summary = O.order_summary(o, cat)
     _add_lab_cost(summary, o, cat, _lab_factor(b["shoot_id"]) if b.get("shoot_id") else 1.0)
@@ -537,7 +609,7 @@ def _export_text(b) -> str:
     rows = book.orders(sid)
     if b.get("team"):
         rows = [o for o in rows if o["team"] == b["team"]]
-    return EXPORTS[kind][1](rows, catalog(), _team_photos(sid))
+    return EXPORTS[kind][1](rows, catalog(sid), _team_photos(sid))
 
 
 def _report_titles(b, what: str = "") -> tuple[str, str]:
@@ -562,7 +634,7 @@ def _shoot_title(s: dict) -> str:
 
 def _summary(b) -> dict:
     sid = int(b["shoot_id"])
-    cat = catalog()
+    cat = catalog(sid)
     shoot = next((x for x in book.shoots() if x["id"] == sid), {})
     f = _lab_factor(sid)
     orders = [_decorate(o, cat, f) for o in book.orders(sid)]
@@ -583,10 +655,10 @@ def r_summary_pdf(b):
 
 def r_analysis(b):
     """Sales analysis for one shoot (optionally one team), or every shoot together."""
-    cat = catalog()
     shoots = book.shoots()
+    cat = catalog(None if b.get("shoot_id") == "all" else b.get("shoot_id"))
     if b.get("shoot_id") == "all":
-        orders = [_decorate(o, cat) for s in shoots for o in book.orders(s["id"])]
+        orders = [_decorate(o, catalog(s["id"])) for s in shoots for o in book.orders(s["id"])]
         ship = sum(int(s.get("shipping_cents") or 0) for s in shoots)
         team = None
         ex = [_ex_totals(s["id"]) for s in shoots]
@@ -609,7 +681,8 @@ def r_analysis(b):
         rows = []
         for s in shoots:
             fs = _lab_factor(s["id"])
-            one = A.analyze([_decorate(o, cat, fs) for o in book.orders(s["id"])], cat, _unit_lab(cat, fs), int(s.get("shipping_cents") or 0), None,
+            cs = catalog(s["id"])
+            one = A.analyze([_decorate(o, cs, fs) for o in book.orders(s["id"])], cs, _unit_lab(cs, fs), int(s.get("shipping_cents") or 0), None,
                             _ex_totals(s["id"], fs))["selection"]
             rows.append({"id": s["id"], "name": s["name"], "date": s.get("date") or "", "archived": s.get("archived"),
                          "hours": _hours_total(s), "envelopes": one["n"], "profit": one["profit"], "sales": one["sales"]})
@@ -729,7 +802,7 @@ def r_export(b):
         dest = dest.with_suffix(".csv")
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(text, encoding="utf-8")
-    return {"path": str(dest), "unmapped": O.unmapped_roes(catalog()) if kind == "roes" else []}
+    return {"path": str(dest), "unmapped": O.unmapped_roes(catalog(b.get("shoot_id"))) if kind == "roes" else []}
 
 
 def export_name(shoot: dict, kind: str) -> str:
@@ -744,13 +817,13 @@ def r_export_name(b):
 def r_crop_list(b):
     sid = int(b["shoot_id"])
     rows = book.orders(sid)
-    return O.crop_list(rows, catalog(), _team_photos(sid))
+    return O.crop_list(rows, catalog(sid), _team_photos(sid))
 
 
 def r_lab_plan(b):
     sid = int(b["shoot_id"])
     rows = [o for o in book.orders(sid) if o["lines"]]
-    plan = O.lab_plan(rows, catalog(), _team_photos(sid), book.extras(sid))
+    plan = O.lab_plan(rows, catalog(sid), _team_photos(sid), book.extras(sid))
     crops = b.get("crops_dir") or ""
     stems = {it["file"] for g in plan["groups"] for it in g["items"] if it["file"]}
     found = O.find_crops(Path(crops), stems) if crops else {}
@@ -759,7 +832,7 @@ def r_lab_plan(b):
             it["found"] = str(found[it["file"].lower()]) if it["file"] and it["file"].lower() in found else ""
     plan["crops_dir"] = crops
     plan["crops_exists"] = bool(crops) and Path(crops).is_dir()
-    cat = catalog()
+    cat = catalog(sid)
     for g in plan["groups"]:
         for it in g["items"]:
             code, per = O.meridian_code(cat, it.get("item") or "")
@@ -801,7 +874,7 @@ def r_envelopes_pdf(b):
     find, found = _photo_finder(str(b.get("folder") or sh.get("folder") or ""))
     ids = {int(i) for i in b.get("ids") or []}
     rows = [o for o in book.orders(sid) if not ids or o["id"] in ids]
-    path = R.envelopes_pdf(sh, rows, catalog(), find, _pdf_dest(b))
+    path = R.envelopes_pdf(sh, rows, catalog(sid), find, _pdf_dest(b))
     return {"path": str(path), "photos_found": found, "pages": len(rows)}
 
 
@@ -850,7 +923,7 @@ def r_matching_pdf(b):
     sh = book.shoot(sid) or {}
     find, found = _photo_finder(str(b.get("folder") or sh.get("folder") or ""))
     index = found
-    path = R.matching_pdf(sh, book.orders(sid), catalog(), book.extras(sid), _team_photos(sid), find, _pdf_dest(b))
+    path = R.matching_pdf(sh, book.orders(sid), catalog(sid), book.extras(sid), _team_photos(sid), find, _pdf_dest(b))
     return {"path": str(path), "photos_found": bool(index), "pages": _pdf_pages(path)}
 
 
@@ -874,7 +947,7 @@ def r_meridian_report(b):
 def r_meridian_build(b):
     sid = int(b["shoot_id"])
     rows = [o for o in book.orders(sid) if o["lines"]]
-    plan = O.lab_plan(rows, catalog(), _team_photos(sid), book.extras(sid))
+    plan = O.lab_plan(rows, catalog(sid), _team_photos(sid), book.extras(sid))
     if not Path(b["crops_dir"]).is_dir():
         raise FileNotFoundError(f"Crops folder not found: {b['crops_dir']}")
     s = meridian_settings()
@@ -883,7 +956,7 @@ def r_meridian_build(b):
         raise ValueError(" ".join(bad))
     shoot = next((x for x in book.shoots() if x["id"] == sid), {})
     name = str(b.get("order_name") or shoot.get("name") or "Picture day")
-    cat, crops, out = catalog(), Path(b["crops_dir"]), Path(b["out_dir"])
+    cat, crops, out = catalog(sid), Path(b["crops_dir"]), Path(b["out_dir"])
     if not b.get("job"):
         return M.build(plan, cat, crops, out, s, name)
 
@@ -896,7 +969,7 @@ def r_meridian_build(b):
 def r_lab_build(b):
     sid = int(b["shoot_id"])
     rows = [o for o in book.orders(sid) if o["lines"]]
-    plan = O.lab_plan(rows, catalog(), _team_photos(sid), book.extras(sid))
+    plan = O.lab_plan(rows, catalog(sid), _team_photos(sid), book.extras(sid))
     if not Path(b["crops_dir"]).is_dir():
         raise FileNotFoundError(f"Crops folder not found: {b['crops_dir']}")
     return O.build_lab_folder(plan, Path(b["crops_dir"]), Path(b["out_dir"]), bool(b.get("one_per_print")))
@@ -905,7 +978,7 @@ def r_lab_build(b):
 def r_import_web(b):
     sid = int(b["shoot_id"])
     text = Path(b["path"]).read_text(encoding="utf-8-sig")
-    got, problems = O.parse_web_csv(text, catalog())
+    got, problems = O.parse_web_csv(text, catalog(sid))
     have = {o["web_order"] for o in book.orders(sid) if o["web_order"]}
     added = skipped = 0
     for o in got:
@@ -942,7 +1015,7 @@ ROUTES = {
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,
     "/api/orders/backup-restore": r_backup_restore, "/api/orders/folder-link": r_folder_link,
     "/api/orders/folder-status": r_folder_status, "/api/orders/folder-import": r_folder_import,
-    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
+    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/shoot-reprice": r_shoot_reprice, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
 }
 
 for _k in _MUTATING:
