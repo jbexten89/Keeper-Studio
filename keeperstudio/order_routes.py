@@ -139,7 +139,7 @@ def r_folder_import(b):
 
 _MUTATING = {"/api/orders/shoot/save", "/api/orders/save", "/api/orders/delete", "/api/orders/bulk", "/api/orders/bulk-pay",
              "/api/orders/restore", "/api/orders/team-photo", "/api/orders/rename-team", "/api/orders/team-order",
-             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping",
+             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping", "/api/orders/discount",
              "/api/orders/import-web", "/api/orders/shoot-hours", "/api/orders/team-drop", "/api/orders/team-list-save", "/api/orders/school-set", "/api/orders/school-send", "/api/orders/school-mark-sent", "/api/orders/school-gmail"}
 
 
@@ -164,22 +164,53 @@ def _after_change(fn):
     return run
 
 
-def _decorate(o: dict, cat: O.Catalog) -> dict:
+def _lab_factor(sid) -> float:
+    """1 minus the shoot's Meridian discount: what lab cost is multiplied by."""
+    try:
+        s = next((x for x in book.shoots() if x["id"] == int(sid)), {})
+        return 1 - min(100.0, max(0.0, float(s.get("discount_pct") or 0))) / 100
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _decorate(o: dict, cat: O.Catalog, f: float | None = None) -> dict:
     o = dict(o)
     o["summary"] = O.order_summary(o, cat)
-    _add_lab_cost(o["summary"], o, cat)
+    _add_lab_cost(o["summary"], o, cat, _lab_factor(o.get("shoot_id")) if f is None else f)
     return o
 
 
-def _add_lab_cost(summary: dict, order: dict, cat: O.Catalog) -> None:
-    """Meridian's estimated cost of the envelope, and what's left after it."""
+def _add_lab_cost(summary: dict, order: dict, cat: O.Catalog, f: float = 1.0) -> None:
+    """Meridian's estimated cost of the envelope (after the shoot's discount, f), and
+    what's left after it."""
     try:
         c = M.order_cost_cents(order, cat)
     except Exception:  # noqa: BLE001 - an estimate must never break the order list
         c = {"cents": 0, "unpriced": ["?"]}
+    summary["lab_list_cents"] = c["cents"]
+    c["cents"] = round(c["cents"] * f)
     summary["lab_cents"] = c["cents"]
     summary["lab_unpriced"] = c["unpriced"]
     summary["keep_cents"] = summary["total_cents"] - c["cents"]
+
+
+def _ex_totals(sid: int, f: float | None = None) -> dict:
+    """The shoot's school and other orders, with lab cost after its discount."""
+    t = X.totals(book.extras(sid), _team_photos(sid))
+    f = _lab_factor(sid) if f is None else f
+    if f != 1:
+        t = dict(t, lab_cents=round(t["lab_cents"] * f))
+        if "profit_cents" in t:
+            t["profit_cents"] = t["sales_cents"] - t["lab_cents"]
+    return t
+
+
+def _scaled(summary: dict, f: float) -> dict:
+    return summary if f == 1 else dict(summary, lab_cents=round(summary["lab_cents"] * f))
+
+
+def _unit_lab(cat: O.Catalog, f: float = 1.0) -> dict:
+    return {k: (None if v is None else round(v * f)) for k, v in A.unit_lab_cents(cat, M.order_cost_cents).items()}
 
 
 def _team_photos(sid: int) -> dict[str, str]:
@@ -213,7 +244,8 @@ def r_list(b):
     shoot = next((x for x in book.shoots() if x["id"] == sid), {})
     ship = int(shoot.get("shipping_cents") or 0)
     photos = book.team_photos(sid)
-    ex = X.totals(book.extras(sid), _team_photos(sid))
+    lab_list = sum(o["summary"]["lab_list_cents"] for o in rows) + X.totals(book.extras(sid), _team_photos(sid))["lab_cents"]
+    ex = _ex_totals(sid)
     fam_total = total
     total += ex["sales_cents"]
     paid += ex["paid_cents"]
@@ -233,6 +265,7 @@ def r_list(b):
                    "short_cents": sum(o["summary"].get("short_cents", 0) for o in rows),
                    "short_n": sum(1 for o in rows if o["summary"].get("short_cents")),
                    "lab_cents": lab, "shipping_cents": ship, "keep_cents": keep,
+                   "discount_pct": float(shoot.get("discount_pct") or 0), "lab_list_cents": lab_list,
                    "profit_pct": round(100 * keep / total, 1) if total else None,
                    "unpaid": sum(1 for o in rows if o["summary"]["due_cents"] > 0)
                    + sum(1 for e in book.extras(sid) if X.summary(e, {})["due_cents"] > 0),
@@ -364,6 +397,17 @@ def r_team_order(b):
     return {"teams": book.set_team_order(int(b["shoot_id"]), b.get("teams") or [])}
 
 
+def r_discount(b):
+    try:
+        v = float(str(b.get("pct") or 0).replace("%", "").strip() or 0)
+    except ValueError:
+        raise ValueError("Type the discount as a percent, like 15.") from None
+    if not 0 <= v <= 100:
+        raise ValueError("The discount has to be between 0 and 100%.")
+    book.set_discount(int(b["shoot_id"]), v)
+    return {"ok": True}
+
+
 def r_shipping(b):
     try:
         c = O.cents(b.get("amount") or 0)
@@ -421,7 +465,7 @@ def r_price(b):
     cat = catalog()
     o = {"lines": b.get("lines") or [], "paid_cents": b.get("paid_cents") or 0, "team": b.get("team") or ""}
     summary = O.order_summary(o, cat)
-    _add_lab_cost(summary, o, cat)
+    _add_lab_cost(summary, o, cat, _lab_factor(b["shoot_id"]) if b.get("shoot_id") else 1.0)
     return {"summary": summary}
 
 
@@ -467,10 +511,11 @@ def _summary(b) -> dict:
     sid = int(b["shoot_id"])
     cat = catalog()
     shoot = next((x for x in book.shoots() if x["id"] == sid), {})
-    orders = [_decorate(o, cat) for o in book.orders(sid)]
+    f = _lab_factor(sid)
+    orders = [_decorate(o, cat, f) for o in book.orders(sid)]
     title, sub = _report_titles({"shoot_id": sid}, "Shoot summary")
-    extras = [{**e, "summary": X.summary(e, _team_photos(sid)), "who": X.who(e)} for e in book.extras(sid)]
-    unit = A.unit_lab_cents(cat, M.order_cost_cents)
+    extras = [{**e, "summary": _scaled(X.summary(e, _team_photos(sid)), f), "who": X.who(e)} for e in book.extras(sid)]
+    unit = _unit_lab(cat, f)
     return {"title": title, "subtitle": sub, "sections": R.shoot_summary(orders, cat, shoot, extras, unit)}
 
 
@@ -491,24 +536,28 @@ def r_analysis(b):
         orders = [_decorate(o, cat) for s in shoots for o in book.orders(s["id"])]
         ship = sum(int(s.get("shipping_cents") or 0) for s in shoots)
         team = None
+        ex = [_ex_totals(s["id"]) for s in shoots]
+        ex = {k: sum(e[k] for e in ex) for k in ex[0]} if ex else X.totals([], {})
+        # each shoot has its own discount: item costs use the overall share actually paid
+        lst = sum(o["summary"]["lab_list_cents"] for o in orders)
+        f = sum(o["summary"]["lab_cents"] for o in orders) / lst if lst else 1.0
     else:
         sid = int(b["shoot_id"])
-        orders = [_decorate(o, cat) for o in book.orders(sid)]
+        f = _lab_factor(sid)
+        orders = [_decorate(o, cat, f) for o in book.orders(sid)]
         ship = int(next((s for s in shoots if s["id"] == sid), {}).get("shipping_cents") or 0)
         team = b.get("team")
-    if b.get("shoot_id") == "all":
-        ex = [X.totals(book.extras(s["id"]), _team_photos(s["id"])) for s in shoots]
-        ex = {k: sum(e[k] for e in ex) for k in ex[0]} if ex else X.totals([], {})
-    else:
-        ex = X.totals(book.extras(sid), _team_photos(sid))
-    unit = A.unit_lab_cents(cat, M.order_cost_cents)
+        ex = _ex_totals(sid, f)
+    unit = _unit_lab(cat, f)
     out = A.analyze(orders, cat, unit, ship, team, ex)
     out["shoots"] = len(shoots) if b.get("shoot_id") == "all" else 1
+    out["discount_pct"] = round(100 * (1 - f), 1)
     if b.get("shoot_id") == "all":  # each shoot's own numbers, for ranking by profit per hour
         rows = []
         for s in shoots:
-            one = A.analyze([_decorate(o, cat) for o in book.orders(s["id"])], cat, unit, int(s.get("shipping_cents") or 0), None,
-                            X.totals(book.extras(s["id"]), _team_photos(s["id"])))["selection"]
+            fs = _lab_factor(s["id"])
+            one = A.analyze([_decorate(o, cat, fs) for o in book.orders(s["id"])], cat, _unit_lab(cat, fs), int(s.get("shipping_cents") or 0), None,
+                            _ex_totals(s["id"], fs))["selection"]
             rows.append({"id": s["id"], "name": s["name"], "date": s.get("date") or "", "archived": s.get("archived"),
                          "hours": _hours_total(s), "envelopes": one["n"], "profit": one["profit"], "sales": one["sales"]})
         out["per_shoot"] = rows
@@ -536,9 +585,9 @@ def _crop_names() -> set[str] | None:
         return None
 
 
-def _extra_view(e: dict, tp: dict, crop_names, found: dict) -> dict:
+def _extra_view(e: dict, tp: dict, crop_names, found: dict, f: float = 1.0) -> dict:
     e = dict(e)
-    e["summary"] = X.summary(e, tp)
+    e["summary"] = _scaled(X.summary(e, tp), f)
     e["who"] = X.who(e)
     ls = X.lines(e, tp, crop_names)
     for l in ls:
@@ -560,7 +609,7 @@ def r_extras(b):
         stems = {l["file"] for e in ex for l in X.lines(e, tp) if l["file"]}
         found = {k: str(v) for k, v in O.find_crops(Path(crops), stems).items()}
     cn = _crop_names()
-    return {"extras": [_extra_view(e, tp, cn, found) for e in ex], "totals": X.totals(ex, tp),
+    return {"extras": [_extra_view(e, tp, cn, found, _lab_factor(sid)) for e in ex], "totals": _ex_totals(sid),
             "choices": X.choices(), "crops_checked": found is not None,
             "shoots": [{"id": s["id"], "name": s["name"], "count": len(book.extras(s["id"]))}
                        for s in book.shoots() if s["id"] != sid]}
@@ -569,7 +618,7 @@ def r_extras(b):
 def r_extra_save(b):
     sid = int(b["shoot_id"])
     e = book.save_extra(sid, b.get("order") or {})
-    return {"order": _extra_view(e, _team_photos(sid), _crop_names(), None)}
+    return {"order": _extra_view(e, _team_photos(sid), _crop_names(), None, _lab_factor(sid))}
 
 
 def r_extra_delete(b):
@@ -840,7 +889,7 @@ ROUTES = {
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,
     "/api/orders/backup-restore": r_backup_restore, "/api/orders/folder-link": r_folder_link,
     "/api/orders/folder-status": r_folder_status, "/api/orders/folder-import": r_folder_import,
-    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
+    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
 }
 
 for _k in _MUTATING:

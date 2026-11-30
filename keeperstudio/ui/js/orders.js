@@ -931,10 +931,26 @@ const Ord = {
     return `<div class="mer"><div class="mer-head"><b>Meridian bulk order</b><span class="muted small">One folder with a CSV, for Meridian’s bulk upload. Every print is the file Crop cut, sent as is.</span></div>
       <div class="mer-row"><label class="fld">Meridian account email<input type="email" data-mer="account_email" value="${esc(m.account_email || '')}" placeholder="you@example.com" spellcheck="false"></label>
         <div class="fld"><span>Delivery${(m.delivery || 'ship') === 'ship' ? ' · shipping' : ''}</span><div class="deliv-row">${segHTML('merDelivery', m.delivery || 'ship', [['ship', 'Ship'], ['pickup', 'Pickup']])}${(m.delivery || 'ship') === 'ship' ? `<label class="ship-fld" title="Meridian's shipping for this order. It's remembered for the next shoot; Analysis takes it off what you keep.">$<input class="ship-in" data-oship inputmode="decimal" value="${this.d && this.d.totals.shipping_cents ? (this.d.totals.shipping_cents / 100).toFixed(2) : ''}" placeholder="0.00"></label>` : ''}</div></div>
+        <label class="fld disc-fld" title="A Meridian promo code for this order, as a percent off everything. Lab cost in Analysis and the shoot summary use it too. Not carried to the next shoot.">Discount<span class="disc-in-wrap"><input class="disc-in" data-odisc inputmode="decimal" value="${this.d && this.d.totals.discount_pct ? +this.d.totals.discount_pct : ''}" placeholder="0">%</span></label>
         <div class="tb-spacer"></div>
         ${switchHTML('merEnvOrder', m.envelope_order !== 'no', 'Files in envelope order', 'File names start with the team’s place and the envelope number (03-7thBoys_E047_IMG_5031_5x7.jpg), so the lab prints and packs them in the order you stuff envelopes. Turn off to send the plain names.')}
         <button class="btn primary" data-ord="mer-build" ${this.merBusy || !L.crops_exists || !found ? 'disabled' : ''} title="${noEmail ? 'Fill in your Meridian account email first' : ''}">${this.merBusy ? 'Building…' : 'Build Meridian order…'}</button></div>
+      ${this.merTotalHTML(m)}
       ${this.merBusy ? this.merProgHTML() : ''}${res}</div>`;
+  },
+  // What the Meridian order should come to: list price, less the promo discount, plus shipping.
+  merTotalHTML(m) {
+    const T = this.d && this.d.totals; if (!T) return '';
+    const built = this.mer && this.mer.total ? Math.round(parseFloat(String(this.mer.total).replace(/[$,]/g, '')) * 100) : null;
+    const list = built != null && isFinite(built) ? built : T.lab_list_cents || 0;
+    if (!list) return '';
+    const pct = +T.discount_pct || 0, off = Math.round(list * pct / 100), ship = (m.delivery || 'ship') === 'ship' ? T.shipping_cents || 0 : 0;
+    const part = (l, v, c = '') => `<span class="mt-part ${c}"><i>${l}</i>${v}</span>`;
+    return `<div class="mer-total">${part(built != null ? 'Order (list price)' : 'Prints and keepsakes (list price)', fmt$(list))}
+      ${pct ? `<b class="mt-op">−</b>${part(`Discount ${pct}%`, fmt$(off), 'disc')}` : ''}
+      <b class="mt-op">+</b>${part((m.delivery || 'ship') === 'ship' ? 'Shipping' : 'Pickup', ship ? fmt$(ship) : '$0.00', ship || (m.delivery || 'ship') !== 'ship' ? '' : 'dim')}
+      <b class="mt-op">=</b>${part('Estimated total', fmt$(list - off + ship), 'tot')}
+      <span class="muted small mt-note">${built != null ? 'From the built order. ' : 'From Meridian’s list prices before the order is built. '}Tax isn’t included; Meridian confirms the final total.</span></div>`;
   },
   // ---------- school & other orders ----------
   // Prints for the school, the park, teachers or a sponsor: not on any envelope.
@@ -1148,7 +1164,7 @@ const Ord = {
     const keepTip = 'Sales minus the estimated lab cost' + (one ? '' : ' and shipping');
     const kp = [
       ['Sales', fmt$(s.sales), one ? `${pct(s.sales, w.sales)} of the shoot` : ps ? delta(s.sales, ps.sales) : [plural(s.n, 'envelope'), s.extra && s.extra.sales_cents ? `incl. ${fmt$(s.extra.sales_cents)} school & other` : ''].filter(Boolean).join(' · '), '', s.short ? `After ${fmt$(s.short)} accepted short` : ''],
-      ['You keep', fmt$(s.profit), `${pct(s.profit, s.sales)} · lab ${fmt$(s.lab)}${one ? ' · before shipping' : ` · shipping ${fmt$(s.shipping)}`}`, s.profit < 0 ? 'an-neg' : 'an-good', keepTip],
+      ['You keep', fmt$(s.profit), `${pct(s.profit, s.sales)} · lab ${fmt$(s.lab)}${A.discount_pct ? ` (${+A.discount_pct}% off)` : ''}${one ? ' · before shipping' : ` · shipping ${fmt$(s.shipping)}`}`, s.profit < 0 ? 'an-neg' : 'an-good', keepTip],
       ['Average order', fmt$(s.avg), one ? `shoot ${fmt$(w.avg)}` : ps ? delta(s.avg, ps.avg, true) : 'per envelope', one ? vs(s.avg, w.avg) : '', 'Sales ÷ envelopes'],
       ['Still owed', fmt$(s.due), [s.due ? plural((A.payments.find(p => p.method === 'Not paid') || { envelopes: 0 }).envelopes, 'envelope') : 'all paid', s.change ? `${fmt$(s.change)} change to give` : ''].filter(Boolean).join(' · '), s.due || s.change ? 'an-lo' : 'an-good', s.short ? `${fmt$(s.short)} accepted short (${s.short_n})` : '']];
     const P = A.products, pk = P.filter(p => p.kind === 'package'), ac = P.filter(p => p.kind === 'alacarte'), ks = P.filter(p => p.kind === 'keepsake');
@@ -1233,7 +1249,7 @@ const Ord = {
       <table class="an-t mp-t"><tr>${th('label', 'Item')}<th>Kind</th>${th('sold', 'Sold')}${th('sales', 'Sales')}${th('lab', 'Lab cost')}<th class="mp-bar"></th>${th('profit', 'Profit')}${th('pct', 'Profit %')}${th('per', 'Per sale')}</tr>${rows}
       <tr class="tot"><td>Total</td><td></td><td>${tot.sold}</td><td>${fmt$(tot.sales)}</td><td>${fmt$(tot.lab)}</td><td class="mp-bar"></td><td>${fmt$(tot.profit)}</td><td class="${mc(tot.sales ? tot.profit / tot.sales : null)}">${tot.sales ? Math.round(100 * tot.profit / tot.sales) + '%' : ''}</td><td></td></tr></table>
       ${R.length > 8 ? `<div class="an-more">${this.anMpAll ? '' : `+${R.length - 8} more · `}<button class="linkish" data-ord="an-mp-all">${this.anMpAll ? 'show the top 8' : 'show all'}</button></div>` : ''}
-      <div class="dim small">Click a column to rank by it. Lab cost is Meridian's list price; shipping isn't split by item.</div></div>`;
+      <div class="dim small">Click a column to rank by it. Lab cost is Meridian's list price${this.an && this.an.discount_pct ? ` less your ${+this.an.discount_pct}% discount` : ''}; shipping isn't split by item.</div></div>`;
   },
   // Price check: items keeping less than the target margin after lab cost, with the lowest
   // whole-dollar price that reaches it and what that would have added on past sales.
@@ -1625,12 +1641,12 @@ const Ord = {
   // Meridian's estimated cost, from the server (it expands packages the same way the lab order does).
   labHTML(pr, d) {
     if (!(d.lines || []).length) return '';
-    const key = JSON.stringify([d.lines, d.team || '']);
+    const key = JSON.stringify([d.lines, d.team || '', this.d && this.d.totals.discount_pct]);
     if (key !== this.labKey) {
       this.labKey = key; clearTimeout(this.labT);
       this.labT = setTimeout(async () => {
         try {
-          const r = await api('/api/orders/price', { lines: d.lines, team: d.team || '' });
+          const r = await api('/api/orders/price', { lines: d.lines, team: d.team || '', shoot_id: this.sid });
           if (this.labKey !== key) return;
           this.labEst = { key, s: r.summary };
           const t = $('#ordTotal'); if (t && this.draft) t.innerHTML = this.totalHTML(this.price(this.draft.lines), this.draft);
@@ -2042,7 +2058,14 @@ function bindModuleEvents() {
     }
     catch (err) { toast(esc(String(err.message).replace(/^\w+Error:\s*/, '')), 3500); renderLeft(); }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-oship]')) e.target.blur(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('[data-oship],[data-odisc]')) e.target.blur(); }, true);
+  document.addEventListener('change', async e => {
+    if (!(e.target.matches && e.target.matches('[data-odisc]')) || !Ord.sid) return;
+    try {
+      await api('/api/orders/discount', { shoot_id: Ord.sid, pct: e.target.value.trim() }); await Ord.refresh(); renderLeft();
+      Ord.anKey = null; if (S.module === 'orders' && Ord.view === 'lab') renderView();
+    } catch (err) { toast(esc(String(err.message).replace(/^\w+Error:\s*/, '')), 3500); renderView(); }
+  });
   document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('[data-othersend]')) { Ord.otherOpen = e.target.open; DB.put('kv', 'labOtherOpen', Ord.otherOpen).catch(() => {}); } }, true);
   DB.get('kv', 'labOtherOpen').then(v => { Ord.otherOpen = !!v; }).catch(() => {});
   document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-wi]')) Ord.wiSet(e.target.dataset.wi, e.target.value); });

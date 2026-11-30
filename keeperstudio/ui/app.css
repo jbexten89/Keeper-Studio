@@ -1100,3 +1100,11 @@ textarea:focus{border-color:var(--accent)}
 .an-card.pc h4{display:flex;align-items:center;gap:8px}.an-card.pc h4 .h-note{text-transform:none;letter-spacing:0;flex:1}
 .pc-tgt{display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--muted);font-size:12px}.pc-tgt b{color:var(--text);font-weight:500;min-width:34px;text-align:center}
 .pc-lead{margin:0 0 8px;font-size:13px}.pc-t td{vertical-align:middle}.pc-t td.nw .btn{margin-left:6px}
+
+/* Meridian discount + estimated total */
+.disc-fld{width:auto}.disc-in-wrap{display:flex;align-items:center;gap:4px}.disc-in{width:58px;text-align:right}
+.mer-total{display:flex;align-items:flex-end;flex-wrap:wrap;gap:6px 12px;margin:10px 0 2px;padding:10px 12px;background:var(--raised);border-radius:6px}
+.mt-part{display:flex;flex-direction:column;font-variant-numeric:tabular-nums}.mt-part i{font-style:normal;color:var(--muted);font-size:11.5px}
+.mt-part.disc{color:#46C77F}.mt-part.tot{font-weight:500;font-size:15px}.mt-part.dim{color:var(--muted)}
+.mt-op{color:var(--muted);font-weight:400;padding-bottom:1px}.mt-note{flex-basis:100%}
+.mer-row .disc-fld{flex:none;width:auto}.mer-row .disc-fld input.disc-in{width:64px;flex:none}
