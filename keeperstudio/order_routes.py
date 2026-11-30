@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import os
 import sys
 import time
@@ -406,6 +407,58 @@ def r_discount(b):
         raise ValueError("The discount has to be between 0 and 100%.")
     book.set_discount(int(b["shoot_id"]), v)
     return {"ok": True}
+
+
+# ------------------------------------------------- Meridian order kit --
+_kit_pending: dict = {}
+
+
+def _kit_used(cat) -> dict:
+    """Meridian code -> the name of your item that orders it."""
+    names = {p.id: p.label for p in cat.products}
+    out = {}
+    for key in cat.meridian_items:
+        code, _ = O.meridian_code(cat, key)
+        if code:
+            out.setdefault(code, names.get(key) or key)
+    return out
+
+
+def r_kit_status(b):
+    """The kit in use and the last check. With auto, a weekly check runs in the background."""
+    from .meridian import kit
+    if b.get("auto") and kit.check_due() and not _kit_pending.get("busy"):
+        _kit_pending["busy"] = True
+
+        def run():
+            try:
+                kit.note_check(str(kit.fetch().get("version") or ""))
+            except Exception:  # noqa: BLE001 - offline: try again next time
+                pass
+            finally:
+                _kit_pending["busy"] = False
+        threading.Thread(target=run, daemon=True).start()
+    return kit.status()
+
+
+def r_kit_check(b):
+    """Fetch Meridian's kit now and say what would change."""
+    from .meridian import kit
+    d = kit.fetch()
+    v = str(d.get("version") or "")
+    kit.note_check(v)
+    _kit_pending.clear()
+    _kit_pending.update(data=d)
+    return {**kit.status(), "fetched": v, "diff": kit.diff(kit.build_files(d), _kit_used(catalog()))}
+
+
+def r_kit_apply(b):
+    from .meridian import kit
+    d = _kit_pending.get("data") or kit.fetch()
+    kit.apply(d)
+    M.reload()
+    _kit_pending.clear()
+    return kit.status()
 
 
 def r_shipping(b):
@@ -889,7 +942,7 @@ ROUTES = {
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,
     "/api/orders/backup-restore": r_backup_restore, "/api/orders/folder-link": r_folder_link,
     "/api/orders/folder-status": r_folder_status, "/api/orders/folder-import": r_folder_import,
-    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
+    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
 }
 
 for _k in _MUTATING:

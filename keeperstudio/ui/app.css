@@ -1108,3 +1108,9 @@ textarea:focus{border-color:var(--accent)}
 .mt-part.disc{color:#46C77F}.mt-part.tot{font-weight:500;font-size:15px}.mt-part.dim{color:var(--muted)}
 .mt-op{color:var(--muted);font-weight:400;padding-bottom:1px}.mt-note{flex-basis:100%}
 .mer-row .disc-fld{flex:none;width:auto}.mer-row .disc-fld input.disc-in{width:64px;flex:none}
+
+/* Meridian order kit */
+.mer-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.kit-line{white-space:nowrap}
+.kit-new{margin:8px 0 4px;display:flex;align-items:center;gap:10px}
+.kit-diff{max-height:52vh;overflow:auto;margin:6px 0}.kit-sec{margin:10px 0}.kit-sec>b{display:block;font-weight:500;margin-bottom:3px}.kit-sec li b{font-weight:500}
+.kit-sec ul{margin:2px 0 0 18px;padding:0}.kit-scroll{max-height:150px;overflow:auto}.kit-yours{color:#E3A04F;font-size:12px;margin-left:4px}

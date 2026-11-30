@@ -48,7 +48,7 @@ a = Analysis(
         ("keeperstudio/ui/js/*.js", "ui/js"),
         ("assets/keeper-studio.ico", "assets"),
         ("keeperstudio/ui/logo.jpg", "ui"),  # on the digital envelopes
-        *[(str(f), "keeperstudio/meridian") for f in Path("keeperstudio/meridian").iterdir() if f.suffix in (".csv", ".py", ".md")],
+        *[(str(f), "keeperstudio/meridian") for f in Path("keeperstudio/meridian").iterdir() if f.suffix in (".csv", ".py", ".md") or f.name == "KIT_VERSION"],
         *mediapipe_data, *extra_datas, *metadata,
     ],
     hiddenimports=[

@@ -26,7 +26,7 @@ from pathlib import Path
 from .. import orders as O
 
 HERE = Path(__file__).resolve().parent
-PRODUCTS = HERE / "products.csv"
+PRODUCTS = HERE / "products.csv"  # the built-in kit; kit.active_dir() may hold a newer one
 # Optional: products Meridian confirmed that aren't in their products.csv yet
 # (same columns). The checker reads them together with Meridian's list.
 PRODUCTS_EXTRA = HERE / "products-extra.csv"
@@ -44,11 +44,24 @@ DEFAULT_SETTINGS = {"account_email": "", "delivery": "ship", "color_correction":
 _products: dict | None = None
 
 
+def kit_file(name: str) -> Path:
+    """A file of the Meridian kit in use (a newer one fetched from Meridian, or the built-in one)."""
+    from . import kit
+    p = kit.active_dir() / name
+    return p if p.is_file() else HERE / name
+
+
+def reload() -> None:
+    """Forget the cached product list, after the kit was updated."""
+    global _products
+    _products = None
+
+
 def products() -> dict[str, dict]:
     global _products
     if _products is None:
         _products = {}
-        for path in (PRODUCTS, PRODUCTS_EXTRA):
+        for path in (kit_file("products.csv"), PRODUCTS_EXTRA):
             if path.is_file():
                 with open(path, encoding="utf-8-sig", newline="") as f:
                     _products.update({r["product_code"].strip(): r for r in csv.DictReader(f)})
@@ -58,7 +71,7 @@ def products() -> dict[str, dict]:
 def _all_products_csv(folder) -> Path:
     """Meridian's list plus the extra products, as one file for their checker."""
     out = Path(folder) / "_products.csv"
-    with open(PRODUCTS, encoding="utf-8-sig", newline="") as f:
+    with open(kit_file("products.csv"), encoding="utf-8-sig", newline="") as f:
         head = next(csv.reader(f))
     with open(out, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=head)
@@ -170,7 +183,7 @@ def check(order_csv: Path, folder: Path | None = None) -> dict:
     """Run Meridian's own validate_order.py; returns its report and whether it passed."""
     import tempfile
     tmp = tempfile.TemporaryDirectory()
-    argv = [str(CHECKER), str(order_csv), str(_all_products_csv(tmp.name)), str(DESIGNS)] + ([str(folder)] if folder else [])
+    argv = [str(CHECKER), str(order_csv), str(_all_products_csv(tmp.name)), str(kit_file("designs.csv"))] + ([str(folder)] if folder else [])
     out = io.StringIO()
     old = sys.argv
     code = 0
