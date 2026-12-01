@@ -93,6 +93,128 @@ const Ord = {
       });
     });
   },
+  // ---------- Check order: everything that could print wrong, before it goes to the lab ----------
+  // fix: would print wrong or not at all. look: probably a mistake, you decide. notes: nothing wrong.
+  checkOrder() {
+    const D = this.d; if (!D) return null;
+    const O = D.orders, fix = [], look = [], notes = [], passed = [];
+    const folder = S.photos.length > 0, key = s => stemOf(s || '').toLowerCase();
+    const who = o => `Envelope ${o.envelope || '—'}${o.athlete ? ` (${o.athlete})` : ''}`;
+    const open = o => ({ label: `Open ${o.envelope || 'it'}`, act: 'open', id: o.id });
+    const envs = list => list.map(o => o.envelope || '—').join(', ');
+    const ord = O.filter(o => o.lines.length);
+    // photos
+    let photoBad = 0;
+    if (folder) for (const o of ord) for (const f of ['image', 'edited']) {
+      const v = o[f]; if (!v || this.photoFor(v)) continue; photoBad++;
+      fix.push({ icon: 'photo-off', t: `${who(o)} · ${stemOf(v)} isn't in the shoot folder`, s: f === 'edited' ? 'The retouched file is named on the envelope but isn\'t in the folder.' : `Typo in the photo number?${o.frames ? ` The frames shot were ${o.frames}.` : ''}`, b: open(o) });
+    }
+    const nop = ord.filter(o => !(o.image || o.edited));
+    if (nop.length) fix.push({ icon: 'photo-question', t: `${plural(nop.length, 'envelope')} ordered with no photo picked`, s: `Envelopes ${envs(nop)}`, b: { label: 'Show them', act: 'nophoto' } });
+    const ts = this.teamStems();
+    for (const o of ord) if (o.image && ts.has(key(o.image))) fix.push({ icon: 'users', t: `${who(o)} · ${stemOf(o.image)} is a team photo`, s: 'The photo # on the envelope is probably the individual one.', b: open(o) });
+    // team photos for team prints
+    const byTeam = new Map(); for (const o of ord) if (o.team && this.efTeamUses(o).length) { if (!byTeam.has(o.team)) byTeam.set(o.team, []); byTeam.get(o.team).push(o); }
+    let teamBad = 0;
+    for (const [tm, list] of byTeam) {
+      const t = D.teams.find(x => x.name === tm), st = t && t.image;
+      if (!st) { teamBad++; fix.push({ icon: 'users', t: `${tm} has team prints but no team photo`, s: `Envelopes ${envs(list)} print from it (Memory Mates, team 5x7/8x10).`, b: { label: 'Pick team photo', act: 'team', team: tm } }); }
+      else if (folder && !this.photoFor(st)) { teamBad++; fix.push({ icon: 'photo-off', t: `${tm}'s team photo ${stemOf(st)} isn't in the shoot folder`, s: `Envelopes ${envs(list)} print from it.`, b: { label: 'Pick team photo', act: 'team', team: tm } }); }
+    }
+    // the same photo on two envelopes, the same kid on two photos
+    const byPic = new Map(); for (const o of ord) { const k = key(o.image); if (k) { if (!byPic.has(k)) byPic.set(k, []); byPic.get(k).push(o); } }
+    for (const [, list] of byPic) {
+      if (list.length < 2) continue;
+      const names = new Set(list.map(o => o.athlete.trim().toLowerCase()).filter(Boolean)), linked = list.every(o => o.same_kid);
+      const nm = (list.find(o => o.athlete) || {}).athlete || stemOf(list[0].image);
+      if (linked) notes.push({ icon: 'link', t: `${nm} has ${list.length} orders: envelopes ${envs(list)}`, s: 'Same photo, marked as the same kid (another parent or a grandparent). Pack them all.' });
+      else if (names.size <= 1) look.push({ icon: 'link', t: `${stemOf(list[0].image)} is on envelopes ${envs(list)}${names.size ? ` (${nm})` : ''}`, s: 'Same photo: a second order for the same kid? Mark it so, or fix the number.', b: { label: 'Same kid', act: 'link', ids: list.map(o => o.id).join(',') } });
+      else look.push({ icon: 'copy', t: `${stemOf(list[0].image)} is on ${list.map(o => `${o.envelope || '—'} (${o.athlete || 'no name'})`).join(' and ')}`, s: 'Different names on the same photo: one of the numbers is probably wrong (or twins in one photo).', b: open(list[1]) });
+    }
+    const byName = new Map(); for (const o of ord) { const n = o.athlete.trim().toLowerCase(); if (n) { if (!byName.has(n)) byName.set(n, []); byName.get(n).push(o); } }
+    for (const [, list] of byName) {
+      const pics = new Set(list.map(o => key(o.image)).filter(Boolean));
+      if (pics.size > 1 && !list.every(o => o.same_kid)) look.push({ icon: 'photo', t: `${list[0].athlete} is on different photos: ${list.map(o => `${o.envelope || '—'} (${stemOf(o.image) || 'no photo'})`).join(', ')}`, s: 'A different pose for a second order? Otherwise one of the numbers is wrong.', b: { label: 'Same kid', act: 'link', ids: list.map(o => o.id).join(',') } });
+    }
+    // glasses, money, envelope numbers
+    for (const o of ord) if (o.glasses && !o.edited) look.push({ icon: 'eyeglass', t: `${who(o)} · glasses glare, no retouched file yet`, s: 'Retouch it, or turn Glasses off if it looks fine.', b: open(o) });
+    let money = 0;
+    for (const o of O) { const s = o.summary || {};
+      if (s.due_cents > 0) { money++; look.push({ icon: 'cash', t: `${who(o)} owes ${fmt$(s.due_cents)}`, s: s.paid_cents ? `Paid ${fmt$(s.paid_cents)} on a ${fmt$(s.total_cents)} order. Mark it accepted short if you let it go.` : `Nothing paid on a ${fmt$(s.total_cents)} order.`, b: open(o) }); }
+      else if (s.change_cents > 0) { money++; look.push({ icon: 'cash', t: `${who(o)} · ${fmt$(s.change_cents)} change to give back`, s: `Handed ${fmt$(s.handed_cents)} for a ${fmt$(s.total_cents)} order.`, b: open(o) }); } }
+    const { missing, dup } = this.envGaps();
+    for (const n of dup) { const list = O.filter(o => String(o.envelope).trim() === String(n)); look.push({ icon: 'hash', t: `Envelope #${n} is used ${list.length} times`, s: list.map(o => o.athlete || stemOf(o.image) || 'no name').join(', '), b: open(list[1] || list[0]) }); }
+    const empty = O.filter(o => !o.lines.length);
+    if (empty.length) look.push({ icon: 'mail-off', t: `${plural(empty.length, 'envelope')} with nothing ordered`, s: `Envelopes ${envs(empty)}`, b: open(empty[0]) });
+    if (missing.length) notes.push({ icon: 'list-numbers', t: `Envelope numbers 1–${Math.max(...O.map(o => +o.envelope || 0))}: ${missing.length > 12 ? plural(missing.length, 'number') : missing.join(', ')} not used`, s: 'Paper envelopes not typed in yet, or numbers that were skipped.' });
+    // crop files, from the Lab order tab
+    const L = this.lab, items = L && L.groups ? L.groups.flatMap(g => g.items) : null;
+    if (items) {
+      const miss = items.filter(i => i.file && !i.found);
+      if (miss.length) fix.push({ icon: 'file-off', t: `${plural(miss.length, 'print')} with no crop file yet`, s: miss.slice(0, 6).map(i => i.file).join(', ') + (miss.length > 6 ? ` +${miss.length - 6}` : ''), b: { label: 'Lab order', act: 'lab' } });
+      else if (items.some(i => i.file)) passed.push('every ordered crop found');
+    } else notes.push({ icon: 'folder', t: 'Crop files not checked yet', s: 'Open Lab order and pick the crops folder to check them too.', b: { label: 'Lab order', act: 'lab' } });
+    if (!folder) notes.push({ icon: 'folder', t: 'Photo numbers not checked', s: 'Open the shoot folder to check every photo number is a real photo.' });
+    if (!money) passed.push('payments add up');
+    if (folder && !photoBad && !nop.length) passed.push('every photo found');
+    if (byTeam.size && !teamBad) passed.push('every team print has its team photo');
+    return { fix, look, notes, passed };
+  },
+  checkCount() { const c = this.checkOrder(); return c ? { fix: c.fix.length, look: c.look.length } : { fix: 0, look: 0 }; },
+  // The Check order panel. onBuild: shown before a lab order is built, with Build anyway.
+  openCheck(onBuild) {
+    const paint = card => {
+      const c = this.checkOrder(); if (!c) return closeModal();
+      const sh = this.shoot() || {};
+      const row = (x, cls) => `<div class="ck-it"><span class="ck-dot ${cls}"></span><div class="tx">${esc(x.t)}${x.s ? `<span>${esc(x.s)}</span>` : ''}</div>${x.b ? `<button class="btn sm" data-ck="${x.b.act}" data-id="${x.b.id || ''}" data-team="${esc(x.b.team || '')}" data-ids="${x.b.ids || ''}">${esc(x.b.label)}</button>` : ''}</div>`;
+      const grp = (title, icon, cls, list) => list.length ? `<div class="ck-grp ${cls}">${title}</div>${list.map(x => row(x, cls)).join('')}` : '';
+      card.innerHTML = `<h3>${onBuild && c.fix.length ? 'Fix these before ordering?' : 'Check order'}</h3><p class="muted small" style="margin:0 0 10px">${esc(sh.name || '')} · ${plural(this.d.orders.length, 'envelope')}</p>
+        <div class="ck-sum"><div><i>Fix before ordering</i><b class="${c.fix.length ? 'ck-red' : 'ck-ok'}">${c.fix.length}</b></div><div><i>Worth a look</i><b class="${c.look.length ? 'ck-amb' : 'ck-ok'}">${c.look.length}</b></div><div><i>Notes</i><b class="ck-blu">${c.notes.length}</b></div></div>
+        <div class="ck-list">${grp('Fix before ordering', 'circle-x', 'ck-red', c.fix)}${grp('Worth a look', 'alert-triangle', 'ck-amb', c.look)}${grp('Notes (nothing wrong)', 'info-circle', 'ck-blu', c.notes)}
+        ${c.passed.length ? `<div class="ck-pass">✓ Passed: ${esc(c.passed.join(', '))}</div>` : ''}
+        ${!c.fix.length && !c.look.length ? '<div class="ck-pass big">✓ Nothing to fix.</div>' : ''}</div>
+        <div class="m-actions">${onBuild ? `<button class="btn" data-close>Cancel</button><button class="btn ${c.fix.length ? '' : 'primary'}" data-ck="build">${c.fix.length ? 'Build anyway' : 'Build'}</button>` : `<button class="btn" data-ck="recheck">Check again</button><button class="btn primary" data-close>Done</button>`}</div>`;
+    };
+    openModal('<div></div>', card => {
+      card.classList.add('ck-card'); paint(card);
+      card.addEventListener('click', async e => {
+        const b = e.target.closest('[data-ck]'); if (!b) return;
+        const a = b.dataset.ck;
+        if (a === 'recheck') return paint(card);
+        if (a === 'build') { closeModal(); return onBuild && onBuild(); }
+        if (a === 'link') {
+          try { await api('/api/orders/same-kid', { shoot_id: this.sid, ids: b.dataset.ids.split(',').map(Number) }); await this.refresh(); this.render(); paint(card); } catch (err) { toast(esc(err.message)); }
+          return;
+        }
+        closeModal();
+        if (a === 'open') { this.team = 'all'; if (this.view !== 'orders') this.setView('orders'); renderLeft(); this.select(+b.dataset.id); }
+        else if (a === 'team') this.teamPhoto(b.dataset.team);
+        else if (a === 'nophoto') { this.team = 'all'; this.sort = { k: 'image', dir: -1 }; prefs.ordSort = this.sort; savePrefs(); this.setView('orders'); }
+        else if (a === 'lab') this.setView('lab');
+      });
+    });
+  },
+  // Same photo already on another envelope: a second order for the same kid?
+  dupsOf(d) {
+    const k = stemOf(d.image || '').toLowerCase(); if (!k || !this.d) return [];
+    return this.d.orders.filter(o => o.id !== d.id && stemOf(o.image || '').toLowerCase() === k);
+  },
+  sameKidHTML(d) {
+    const dups = this.dupsOf(d); if (!dups.length) return '';
+    const list = dups.map(o => `${o.envelope || '—'}${o.athlete ? ` (${o.athlete})` : ''}`).join(', ');
+    if (d.same_kid && dups.every(o => o.same_kid)) return `<div class="sk-tag"><span class="o-2x">${dups.length + 1} orders</span> with envelope ${esc(list)} · same kid <button class="linkish" data-ord="same-kid-off">undo</button></div>`;
+    if (this.skNo === `${d.id}|${stemOf(d.image)}`) return '';
+    return `<div class="sk-ask"><b>${esc(stemOf(d.image))} is also on envelope ${esc(list)}.</b> A second order for the same kid, like another parent or a grandparent?
+      <div class="row"><button class="btn sm" data-ord="same-kid-yes">Yes, same kid</button><button class="btn sm" data-ord="same-kid-no">No, wrong number</button></div></div>`;
+  },
+  async sameKid(on) {
+    const d = this.draft; if (!d) return;
+    const dups = this.dupsOf(d);
+    d.same_kid = on; this.changed(true); await this.flush();
+    try { await api('/api/orders/same-kid', { shoot_id: this.sid, ids: [d.id, ...(on ? dups.map(o => o.id) : [])].filter(Boolean), on }); } catch (e) { toast(esc(e.message)); }
+    await this.refresh(); this.render();
+    if (on) toast(`Marked as the same kid: ${dups.length + 1} orders`, 2500);
+  },
   // The envelope's prints that come from its team's group photo (Memory Mates, team 5x7/8x10).
   efTeamUses(o) {
     const out = [];
@@ -690,7 +812,7 @@ const Ord = {
     const d = this.draft; if (!d || !this.sid) return;
     if (!d.id && !d.athlete.trim() && !d.lines.length) { this.state = ''; this.paintState(); return; }  // nothing typed yet
     if (this._saving) { this._again = true; return this._saving; }
-    const body = {}; for (const k of ['id', 'envelope', 'athlete', 'team', 'coach', 'parent', 'address', 'phone', 'email', 'glasses', 'frames', 'image', 'edited', 'notes', 'paid_method', 'paid_cents', 'accepted_cents', 'lines']) if (k in d) body[k] = d[k];
+    const body = {}; for (const k of ['id', 'envelope', 'athlete', 'team', 'coach', 'parent', 'address', 'phone', 'email', 'glasses', 'frames', 'image', 'edited', 'notes', 'paid_method', 'paid_cents', 'accepted_cents', 'lines', 'same_kid']) if (k in d) body[k] = d[k];
     this._saving = (async () => {
       try {
         const o = (await api('/api/orders/save', { shoot_id: this.sid, order: body })).order;
@@ -876,7 +998,8 @@ const Ord = {
     const p = await pickPath('folder', { initial: this.crops || Crop.outDir || S.root || '' }); if (!p) return;
     this.crops = p; DB.put('kv', 'orders|crops|' + this.sid, p).catch(() => {}); this.loadLab();
   },
-  async buildLab() {
+  async buildLab(force) {
+    if (force !== true) { const c = this.checkOrder(); if (c && c.fix.length) return this.openCheck(() => this.buildLab(true)); }
     const s = this.shoot(); if (!s || this.building) return;
     const parent = await pickPath('folder', { initial: dirName(this.crops) || S.root || '' }); if (!parent) return;
     const dest = parent + (parent.includes('\\') ? '\\' : '/') + sanitize(`Lab order - ${s.name}`);
@@ -929,8 +1052,9 @@ const Ord = {
       M.ok ? 'checked by Meridian’s checker' : 'Meridian’s checker found problems',
       b => reveal(b.dataset.rep === 'pdf' ? M.pdf : M.csv));
   },
-  async buildMeridian() {
+  async buildMeridian(force) {
     const s = this.shoot(); if (!s || this.merBusy) return;
+    if (force !== true) { const c = this.checkOrder(); if (c && c.fix.length) return this.openCheck(() => this.buildMeridian(true)); }
     const em = $('#modView [data-mer=account_email]');
     if (em && em.value.trim() !== (this.lab.meridian.account_email || '')) await this.merSet('account_email', em.value.trim());
     const parent = await pickPath('folder', { initial: dirName(this.crops) || S.root || '' }); if (!parent) return;
@@ -1543,6 +1667,8 @@ const Ord = {
     { const sc = this.d && this.d.school;
       if (sc && sc.needed && !sc.sent_at) todo.push(`<span title="One 5×7 of every team, zipped and emailed to the school">School team 5×7s</span><b class="env-gaps"><button class="linkish due" data-ord="school">not sent</button></b>`);
       else if (sc && sc.sent_at && ((sc.changed || []).length || (sc.new || []).length)) todo.push(`<span title="${esc([...(sc.changed || []), ...(sc.new || [])].join(', '))}">School team 5×7s</span><b class="env-gaps"><button class="linkish due" data-ord="school">${(sc.changed || []).length + (sc.new || []).length} changed since sent</button></b>`); }
+    { const c = this.checkCount();
+      if (c.fix || c.look) todo.push(`<span title="Things that could print wrong: photo numbers, team photos, the same photo twice, money">Check order</span><b class="env-gaps"><button class="linkish ${c.fix ? 'due' : ''}" data-ord="check">${[c.fix ? `${c.fix} to fix` : '', c.look ? `${c.look} to look at` : ''].filter(Boolean).join(' · ')}</button></b>`); }
     if (T.glasses) todo.push(`<span title="Envelopes marked Glasses: photos to fix in Retouch">Glasses to retouch</span><b class="env-gaps"><button class="linkish" data-ord="tot-glasses" title="Show the glasses envelopes first">${T.glasses}</button></b>`);
     const due = T.due_cents > 0;
     const mini = `<div class="tot-mini"><span>Sales <b>${fmt$(T.total_cents)}</b></span><span>Collected <b>${fmt$(T.paid_cents)}</b></span><span>Due <b class="${due ? 'due' : 'ok'}">${due ? fmt$(T.due_cents) : 'All paid'}</b></span>${todo.length ? `<span class="due">${todo.length} to fix</span>` : ''}<button class="linkish" data-ord="tot-full">Show all</button></div>`;
@@ -1676,7 +1802,7 @@ const Ord = {
     const s = o.summary, pic = o.edited || o.image, ord = [s.packages, s.extras].filter(Boolean).join(' + ');
     const due = s.due_cents > 0 ? `<td class="amt due">${fmt$(s.due_cents)}</td>` : s.change_cents > 0 ? `<td class="amt due" title="Paid ${fmt$(s.handed_cents)}: give back ${fmt$(s.change_cents)} change">Change ${fmt$(s.change_cents)}</td>` : s.short_cents > 0 ? `<td class="amt ok" title="Came up ${fmt$(s.short_cents)} short and you accepted it">Paid <span class="dim">−${fmt$(s.short_cents)}</span></td>` : `<td class="amt ${s.total_cents ? 'ok' : 'dim'}">${s.total_cents ? 'Paid' : '—'}</td>`;
     const on = this.multi.size > 1 ? this.multi.has(o.id) : o.id === this.sel;
-    return `<tr data-oid="${o.id}" class="${on ? 'sel' : ''}"><td class="env">${esc(o.envelope)}</td><td>${o.athlete ? esc(o.athlete) : o.summary && (o.summary.due_cents > 0 || o.summary.short_cents > 0) ? '<span class="due" title="Owes or paid short — type who it is">(no name)</span>' : '<span class="dim">(no name)</span>'}</td><td>${esc(o.team)}</td>
+    return `<tr data-oid="${o.id}" class="${on ? 'sel' : ''}"><td class="env">${esc(o.envelope)}</td><td>${o.same_kid && this.dupsOf(o).some(x => x.same_kid) ? `<span class="o-2x" title="Same kid as envelope ${esc(this.dupsOf(o).filter(x => x.same_kid).map(x => x.envelope).join(', '))}">${this.dupsOf(o).filter(x => x.same_kid).length + 1} orders</span> ` : ''}${o.athlete ? esc(o.athlete) : o.summary && (o.summary.due_cents > 0 || o.summary.short_cents > 0) ? '<span class="due" title="Owes or paid short — type who it is">(no name)</span>' : '<span class="dim">(no name)</span>'}</td><td>${esc(o.team)}</td>
       <td class="ord-cell">${ord ? `<span class="oc" data-ord="row-form" data-id="${o.id}"><span class="oc-t">${esc(ord)}</span><span class="oc-i" title="See this envelope as the order form">▤</span></span>` : '<span class="dim">—</span>'}</td>${this.photoCells(o, pic)}<td>${o.glasses ? 'Yes' : ''}</td><td class="amt">${fmt$(s.total_cents)}</td><td class="amt dim" title="Meridian's estimated cost${s.lab_unpriced && s.lab_unpriced.length ? ' (some items not priced)' : ''}">${s.lab_cents ? fmt$(s.lab_cents) : '—'}</td>${this.profitCells(s)}${due}</tr>`;
   },
   // Thumbnails in the envelope list (right of the photo #): on unless switched off in the header.
@@ -1756,6 +1882,7 @@ const Ord = {
       <div class="col"><label class="fld" style="margin:0"><span>Photo to print</span><input data-of="image" list="ordFrames" value="${esc(d.image)}" placeholder="5371 or IMG_5371" spellcheck="false"></label>
       ${this.autoPhoto && !d.id ? '<div class="muted small">Next photo in the filmstrip. Not them? Click the right photo.</div>' : ''}
       <div class="btn-row" style="margin:0">${act && stemOf(act.name) !== stemOf(d.image) ? `<button class="btn sm" data-ord="use-photo" title="Use the photo selected in the filmstrip">Use ${esc(stemOf(act.name))}</button>` : `<span class="muted small">${S.photos.length ? 'Click a photo in the filmstrip to use it' : 'Open the shoot’s folder to pick from the filmstrip'}</span>`}</div></div></div>
+      ${this.sameKidHTML(d)}
       <div class="of-grid"><label class="fld"><span>Frames shot</span><input data-of="frames" value="${esc(d.frames)}" placeholder="5370-5372" spellcheck="false"></label><label class="fld"><span>Retouched file</span><input data-of="edited" value="${esc(d.edited)}" placeholder="if renamed" spellcheck="false"></label></div>
       <div class="pad-x" style="padding-bottom:10px">${switchHTML('glasses', !!d.glasses, 'Glasses — glare to fix')}</div>`;
   },
@@ -1861,6 +1988,7 @@ const Ord = {
     $('#modbar').innerHTML = `${this.sid ? segHTML('ordView', this.view, [['orders', 'Envelopes'], ['lab', 'Lab order'], ['an', 'Analysis']]) : ''}
       ${S.photos.length ? `<button class="btn sm ${prefs.ordPv && prefs.ordPv.open ? 'on' : ''}" data-ord="pv" title="A floating photo of the open envelope (V)">${prefs.ordPv && prefs.ordPv.open ? '✓ ' : ''}Preview</button>` : ''}
       ${S.photos.length ? `<button class="btn sm ${this.picksOnly() ? 'on' : ''}" data-ord="picks-only" title="Show only photos flagged Pick in the filmstrip (one per kid), so each new envelope moves on to the next kid">${this.picksOnly() ? '✓ ' : ''}Filmstrip: picks only</button>` : ''}
+      ${this.d && this.d.orders.length ? '<button class="btn sm" data-ord="check" title="Look over the whole shoot for anything that would print wrong">Check order</button>' : ''}
       ${S.photos.length && this.d && this.d.orders.length ? '<button class="btn sm" data-ord="select-photos" title="Select every photo picked for an envelope (and the group photos), so Crop exports just those">Select ordered photos</button>' : ''}
       <div class="tb-spacer"></div>
       <div class="dd"><button class="btn sm" data-dd ${dis}>Shoot ▾</button><div class="dd-menu right">
@@ -2088,7 +2216,7 @@ function bindModuleEvents() {
         else if (a === 'delete') Ord.del(); else if (a === 'team-photo') Ord.teamPhoto(oa.dataset.team); else if (a === 'team-rename') Ord.renameTeam(oa.dataset.team);
         else if (a === 'use-photo') { const p = S.byId.get(S.active); if (p && Ord.draft) { Ord.draft.image = stemOf(p.name); Ord.changed(true); } }
         else if (a === 'import') Ord.importWeb(); else if (a === 'prices') Ord.openPrices(); else if (a === 'select-photos') Ord.selectOrdered();
-        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'team-view') { const pid = +oa.dataset.id; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); } else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian();
+        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'check') Ord.openCheck(); else if (a === 'same-kid-yes') Ord.sameKid(true); else if (a === 'same-kid-off') Ord.sameKid(false); else if (a === 'same-kid-no') { Ord.skNo = `${Ord.draft && Ord.draft.id}|${stemOf((Ord.draft && Ord.draft.image) || '')}`; keepScroll('#right', () => Ord.right()); toast('Left as is — Check order will still flag it', 2500); } else if (a === 'team-view') { const pid = +oa.dataset.id; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); } else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian();
         else if (a === 'picks-only') Ord.setPicksOnly(!Ord.picksOnly());
         else if (a === 'cancel-team-pick') Ord.endTeamPick();
         else if (a === 'select-all') Ord.selectAllRows(); else if (a === 'clear-multi') Ord.clearMulti(); else if (a === 'bulk-apply') Ord.bulkApply();

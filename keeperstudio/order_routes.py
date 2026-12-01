@@ -192,7 +192,7 @@ def r_folder_import(b):
 
 _MUTATING = {"/api/orders/shoot/save", "/api/orders/save", "/api/orders/delete", "/api/orders/bulk", "/api/orders/bulk-pay",
              "/api/orders/restore", "/api/orders/team-photo", "/api/orders/rename-team", "/api/orders/team-order",
-             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping", "/api/orders/discount", "/api/orders/shoot-reprice",
+             "/api/orders/extra/save", "/api/orders/extra/delete", "/api/orders/extras-copy", "/api/orders/shipping", "/api/orders/discount", "/api/orders/same-kid", "/api/orders/shoot-reprice",
              "/api/orders/import-web", "/api/orders/shoot-hours", "/api/orders/team-drop", "/api/orders/team-list-save", "/api/orders/school-set", "/api/orders/school-send", "/api/orders/school-mark-sent", "/api/orders/school-gmail"}
 
 
@@ -556,6 +556,10 @@ def r_bulk(b):
     if f.get("team"):
         book.plan_team(int(b["shoot_id"]), f["team"], f.get("coach", ""))
     return {"changed": n}
+
+
+def r_same_kid(b):
+    return {"changed": book.set_same_kid(int(b["shoot_id"]), b.get("ids") or [], b.get("on", True) is not False)}
 
 
 def r_bulk_pay(b):
@@ -1015,7 +1019,7 @@ ROUTES = {
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,
     "/api/orders/backup-restore": r_backup_restore, "/api/orders/folder-link": r_folder_link,
     "/api/orders/folder-status": r_folder_status, "/api/orders/folder-import": r_folder_import,
-    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/shoot-reprice": r_shoot_reprice, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
+    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/same-kid": r_same_kid, "/api/orders/shoot-reprice": r_shoot_reprice, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report,
 }
 
 for _k in _MUTATING:

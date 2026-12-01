@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS extra_orders_shoot ON extra_orders(shoot_id);
 EXTRA_FIELDS = ("kind", "customer", "contact", "items", "paid_method", "paid_cents", "check_no", "notes")
 
 ORDER_FIELDS = ("envelope", "athlete", "team", "coach", "parent", "address", "phone", "email", "glasses", "frames",
-                "image", "edited", "notes", "paid_method", "paid_cents", "accepted_cents", "lines", "web_order")
+                "image", "edited", "notes", "paid_method", "paid_cents", "accepted_cents", "lines", "web_order", "same_kid")
 PAID_METHODS = ("", "cash", "check", "venmo", "card", "other", "none")  # "none": owes it all, even on a prepaid shoot; "card" kept for old envelopes
 
 
@@ -122,6 +122,8 @@ class OrderBook:
         ocols = {r["name"] for r in self._db.execute("PRAGMA table_info(orders)")}
         if "address" not in ocols:  # the order form's ADDRESS line (phone has its own field)
             self._db.execute("ALTER TABLE orders ADD COLUMN address TEXT NOT NULL DEFAULT ''")
+        if "same_kid" not in ocols:  # a second order for the same kid (a parent or grandparent), on purpose
+            self._db.execute("ALTER TABLE orders ADD COLUMN same_kid INTEGER NOT NULL DEFAULT 0")
         if "accepted_cents" not in ocols:  # came up short and the shortfall was let go
             self._db.execute("ALTER TABLE orders ADD COLUMN accepted_cents INTEGER NOT NULL DEFAULT 0")
 
@@ -549,7 +551,7 @@ class OrderBook:
             if k not in data:
                 continue
             v = data[k]
-            if k == "glasses":
+            if k in ("glasses", "same_kid"):
                 v = 1 if v else 0
             elif k in ("paid_cents", "accepted_cents"):
                 v = max(0, int(v or 0))
@@ -580,6 +582,14 @@ class OrderBook:
         if not r:
             raise ValueError("That order no longer exists.")
         return self._row(r)
+
+    def set_same_kid(self, sid: int, ids: list[int], on: bool) -> int:
+        """Mark envelopes as orders for the same kid (another parent, a grandparent)."""
+        with self._lock:
+            n = sum(self._db.execute("UPDATE orders SET same_kid=?, updated=? WHERE shoot_id=? AND id=?",
+                                     (1 if on else 0, time.time(), int(sid), int(i))).rowcount for i in ids)
+            self._db.commit()
+        return n
 
     def bulk_update(self, sid: int, ids: list[int], fields: dict) -> int:
         """Set team and/or coach on many envelopes at once. Blank fields are left alone."""

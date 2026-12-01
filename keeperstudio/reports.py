@@ -566,6 +566,11 @@ def matching_pdf(shoot: dict, orders: list[dict], catalog, extras: list[dict], t
         for o, s in zip(rows, sums):
             stem = o.get("edited") or o.get("image") or ""
             pk = " + ".join(x for x in [s.get("packages") or "", s.get("extras") or ""] if x)
+            # a second order for the same kid (another parent, a grandparent): say which envelopes go with it
+            same = [str(x.get("envelope") or "?") for x in orders if o.get("same_kid") and x is not o and x.get("same_kid")
+                    and x.get("lines") and (x.get("image") or "").lower() == (o.get("image") or "").lower() and o.get("image")]
+            if same:
+                pk = (pk or "—") + f"  ·  same kid as #{', #'.join(same)}"
             due = s.get("due_cents", 0)
             if due > 0:
                 paid = P(f"<b>Owes {_money(due)}</b>" + (f"<br/>{escape(o.get('athlete') or '')}" if o.get("athlete") else ""), raw=True, s=9.5, c="#B06A00")
