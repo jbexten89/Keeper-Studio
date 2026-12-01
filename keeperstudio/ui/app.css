@@ -1135,3 +1135,6 @@ textarea:focus{border-color:var(--accent)}
 .otbl .o-tth.need{border-color:#2F9BFF;box-shadow:0 0 0 1px #2F9BFF}.otbl .o-tth.ref{opacity:.6}
 .otbl .o-tth.none{cursor:default;background:transparent;border:1px dashed var(--border-2)}.otbl .o-tth.none.need{border-color:#2F9BFF}
 .otbl .o-tth.blank{visibility:hidden;cursor:default}
+
+.oth-pop.wide{width:340px}.oth-pop.wide img{width:328px;height:219px}
+.oth-pop span.use{color:#2F9BFF;margin-top:1px;font-size:11.5px}

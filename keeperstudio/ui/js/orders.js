@@ -1621,9 +1621,12 @@ const Ord = {
     let pop = $('#othPop');
     if (!img) { if (pop) pop.hidden = true; return; }
     if (!pop) { pop = document.createElement('div'); pop.id = 'othPop'; pop.className = 'oth-pop'; document.body.appendChild(pop); }
-    pop.innerHTML = `<img src="${img.src}" alt=""><span>${esc((img.title || '').split(' — ')[0])}</span>`;
+    const team = img.classList.contains('o-tth');  // the team's group photo: a wide preview, with what it's used for
+    const t = img.title || '', name = t.split(' — ')[0], used = team && / — used for /.test(t) ? t.split(' — ')[1] : '';
+    pop.classList.toggle('wide', team);
+    pop.innerHTML = `<img src="${img.dataset.big || img.src}" alt=""><span>${esc(name)}</span>${used ? `<span class="use">${esc(used.replace(/^used for /, 'Used for '))}</span>` : ''}`;
     pop.hidden = false;
-    const r = img.getBoundingClientRect(), W = 200, H = 268;
+    const r = img.getBoundingClientRect(), W = team ? 340 : 200, H = team ? 268 + (used ? 16 : 0) : 268;
     let x = r.right + 10; if (x + W > innerWidth - 8) x = r.left - W - 10;
     let y = r.top + r.height / 2 - H / 2; y = Math.max(8, Math.min(innerHeight - H - 8, y));
     pop.style.left = x + 'px'; pop.style.top = y + 'px';
@@ -1642,9 +1645,9 @@ const Ord = {
     bar.scrollLeft = box.scrollLeft;
     if (!box._totWired) {
       box._totWired = true;
-      box.addEventListener('mouseover', e => { const i = e.target.closest && e.target.closest('img.o-th'); if (i) this.thumbHover(i); const oc = e.target.closest && e.target.closest('.oc'); if (oc) this.orderHover(oc); });
+      box.addEventListener('mouseover', e => { const i = e.target.closest && e.target.closest('img.o-th, img.o-tth'); if (i) this.thumbHover(i); const oc = e.target.closest && e.target.closest('.oc'); if (oc) this.orderHover(oc); });
       box.addEventListener('mouseout', e => { const oc = e.target.closest && e.target.closest('.oc'); if (oc && !(e.relatedTarget && oc.contains(e.relatedTarget))) this.orderHover(null); });
-      box.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('img.o-th')) this.thumbHover(null); });
+      box.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('img.o-th, img.o-tth')) this.thumbHover(null); });
       box.addEventListener('scroll', () => { this.thumbHover(null); this.orderHover(null); }, { passive: true });
       box.addEventListener('scroll', () => { const b = $('#ordTotBar'); if (b) b.scrollLeft = box.scrollLeft; }, { passive: true });
       new ResizeObserver(() => { if ($('#ordTotBar') && $('table', box)) this.pinTotals(box); }).observe(box);
@@ -1693,7 +1696,7 @@ const Ord = {
     const t = (this.d && this.d.teams || []).find(x => x.name === o.team), stem = (t && t.image) || '', p = stem ? this.photoFor(stem) : null;
     const uses = this.efTeamUses(o), cls = uses.length ? 'need' : 'ref';
     const tip = `${o.team} team photo${stem ? ' ' + stemOf(stem) : ''}${uses.length ? ` — used for ${uses.join(', ')}` : ''}`;
-    if (p) return `<img class="o-tth ${cls}" src="${thumbUrl(p.path)}" loading="lazy" alt="" draggable="false" data-otteam="${p.id}" title="${esc(tip)} — click to see it bigger">`;
+    if (p) return `<img class="o-tth ${cls}" src="${thumbUrl(p.path)}" loading="lazy" alt="" draggable="false" data-otteam="${p.id}" data-big="${thumbUrl(p.path, 400)}" title="${esc(tip)} — click to see it bigger">`;
     return `<span class="o-tth none ${uses.length ? 'need' : ''}" title="${esc(stem ? `${stem} isn't in the open folder` : `${o.team} has no team photo yet`)}"></span>`;
   },
   labCenter(v) {
@@ -2073,7 +2076,7 @@ function bindModuleEvents() {
       const so = t.closest('[data-osort]'); if (so) { const k = so.dataset.osort; Ord.sort = Ord.sort.k === k ? { k, dir: -Ord.sort.dir } : { k, dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.paintRows(); return; }
       const tb = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-othumb]'); if (tb) { Ord.thumbHover(null);  Ord.select(+tb.dataset.othumb).then(() => { if (!(prefs.ordPv && prefs.ordPv.open)) Ord.pvToggle(); else Ord.pvPaint(); }); return; }
       const rf = t.closest('[data-ord=row-form]'); if (rf) { Ord.orderHover(null); Ord.openForm(+rf.dataset.id); return; }
-      const tt = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-otteam]'); if (tt) { const pid = +tt.dataset.otteam; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); return; }
+      const tt = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-otteam]'); if (tt) { Ord.thumbHover(null); const pid = +tt.dataset.otteam; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); return; }
       const tr = t.closest('tr[data-oid]'); if (tr) { Ord.clickRow(+tr.dataset.oid, e); return; }
       const ex = t.closest('[data-oexp]'); if (ex) { Ord.preview(ex.dataset.oexp); return; }
       const bp = t.closest('[data-bulkpay]'); if (bp) { e.stopPropagation(); return Ord.bulkPay(bp.dataset.bulkpay); }
