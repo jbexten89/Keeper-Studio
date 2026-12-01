@@ -28,7 +28,7 @@ for pkg in ("rembg", "onnxruntime", "webview", "pillow_heif", "clr_loader", "pyt
 
 # These read their own version from package metadata at import time.
 metadata = []
-for pkg in ("pymatting", "numba", "llvmlite", "scipy", "rembg", "onnxruntime", "numpy", "tqdm", "pooch", "pywebview"):
+for pkg in ("pymatting", "numba", "llvmlite", "scipy", "rembg", "onnxruntime", "onnxruntime-directml", "numpy", "tqdm", "pooch", "pywebview"):
     try:
         metadata += copy_metadata(pkg)
     except Exception:

@@ -2141,6 +2141,7 @@ function bindModuleEvents() {
       else if (name === 'enhanceWhen') Crop.saveSettings({ enhance_when: v });
       else if (name === 'cutScope') { Cut.scope = v; renderLeft(); }
       else if (name === 'cutQuality') Cut.setQuality(v);
+      else if (name === 'cutDevice') Cut.setDevice(v);
       else if (name === 'cutView') { Cut.view = v; renderView(); }
       else if (name === 'rfMode') Rf.setMode(v);
       else if (name === 'rfView') Rf.setView(v);

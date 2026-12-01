@@ -7,8 +7,11 @@ pillow==12.3.0
 PyYAML==6.0.3
 # HEIC / HEIF / Canon .HIF photos in the library
 pillow-heif==1.8.1
-# Cut-out (background removal, BiRefNet)
-rembg[cpu]==2.0.87
+# Cut-out (background removal, BiRefNet). On Windows the DirectML build of
+# onnxruntime runs it on the graphics card (any DirectX 12 card), CPU otherwise.
+rembg==2.0.87
+onnxruntime-directml==1.24.4; sys_platform == "win32"
+onnxruntime==1.24.4; sys_platform != "win32"
 # The app window (Microsoft Edge WebView2 on Windows)
 pywebview==6.2.1
 # PDF versions of the Orders exports (pull sheet, crop list, ...)

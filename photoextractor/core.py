@@ -39,13 +39,21 @@ def find_images(folder: Path) -> list[Path]:
     )
 
 
-def make_session(model_home: str | None = None, model_name: str = MODEL_NAME):
+def make_session(model_home: str | None = None, model_name: str = MODEL_NAME, providers: list[str] | None = None):
     """Create the rembg session. Offline as long as the model is present in
-    model_home (rembg verifies the file and skips downloading)."""
+    model_home (rembg verifies the file and skips downloading). providers picks
+    where it runs (the graphics card or the CPU); None lets rembg choose."""
     os.environ["U2NET_HOME"] = model_home or default_model_home()
     from rembg import new_session
 
-    return new_session(model_name)
+    if not providers:
+        return new_session(model_name)
+    import onnxruntime as ort
+    opts = ort.SessionOptions()
+    if "DmlExecutionProvider" in providers:  # DirectML wants these off
+        opts.enable_mem_pattern = False
+        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    return new_session(model_name, sess_opts=opts, providers=providers)
 
 
 def extract(session, in_path: Path, out_dir: Path) -> Path:

@@ -423,11 +423,11 @@ def r_cutout_status(b):
 
 
 def r_cutout_run(b):
-    return {"job": engine.start_cutout(b["paths"], b["out_dir"], b.get("quality") or "best").id}
+    return {"job": engine.start_cutout(b["paths"], b["out_dir"], b.get("quality") or "best", b.get("device") or "auto").id}
 
 
 def r_cutout_warm(b):
-    return engine.warm_cutout(b.get("quality") or "best")
+    return engine.warm_cutout(b.get("quality") or "best", b.get("device") or "auto")
 
 
 def r_cutout_existing(b):

@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -1222,53 +1223,89 @@ def available_memory_gb() -> float | None:
 
 # The extraction model stays loaded between runs: loading it and preparing it
 # for the CPU is the slow part of the first extraction, not a download.
-_SESSION: dict = {"quality": None, "session": None}
+_SESSION: dict = {"key": None, "session": None, "device": ""}
 _SESSION_LOCK = threading.Lock()
+GPU_PROVIDERS = ("CUDAExecutionProvider", "DmlExecutionProvider")
 
 
-def _cut_session(quality: str):
-    """The loaded model for quality, loading it (and running it once so the
-    first real photo is quick) when it isn't loaded yet. Only one is kept."""
+def gpu_provider() -> str:
+    """The graphics-card engine this build can use ('' when there's none)."""
+    try:
+        import onnxruntime as ort
+        have = ort.get_available_providers()
+    except Exception:  # noqa: BLE001
+        return ""
+    return next((p for p in GPU_PROVIDERS if p in have), "")
+
+
+def _providers(device: str) -> list[str]:
+    g = gpu_provider()
+    if device in ("gpu", "auto") and g:
+        return [g, "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
+def _device_of(session) -> str:
+    try:
+        used = session.inner_session.get_providers()
+    except Exception:  # noqa: BLE001
+        return "cpu"
+    return "gpu" if used and used[0] in GPU_PROVIDERS else "cpu"
+
+
+def _cut_session(quality: str, device: str = "auto"):
+    """The loaded model for quality on device (gpu, cpu or auto), loading it (and
+    running it once so the first real photo is quick) when it isn't loaded yet.
+    Only one is kept."""
+    key = (quality, device)
     with _SESSION_LOCK:
-        if _SESSION["quality"] == quality and _SESSION["session"] is not None:
+        if _SESSION["key"] == key and _SESSION["session"] is not None:
             return _SESSION["session"]
         from photoextractor import core
-        _SESSION.update(quality=None, session=None)           # free the other one first
+        _SESSION.update(key=None, session=None, device="")    # free the other one first
         home = paths.rembg_model_home()
         home.mkdir(parents=True, exist_ok=True)
-        session = core.make_session(str(home), _cut_model(quality)["name"])
+        try:
+            session = core.make_session(str(home), _cut_model(quality)["name"], _providers(device))
+        except Exception:  # noqa: BLE001 - the graphics card wouldn't start: use the CPU
+            if device == "cpu":
+                raise
+            session = core.make_session(str(home), _cut_model(quality)["name"], ["CPUExecutionProvider"])
         try:
             from PIL import Image
             from rembg import remove
             remove(Image.new("RGB", (64, 64), (128, 128, 128)), session=session)
         except Exception:  # noqa: BLE001 - the warm-up is only a head start
             pass
-        _SESSION.update(quality=quality, session=session)
+        _SESSION.update(key=key, session=session, device=_device_of(session))
         return session
 
 
-def cutout_loaded(quality: str) -> bool:
-    return _SESSION["quality"] == quality and _SESSION["session"] is not None
+def cutout_loaded(quality: str, device: str = "auto") -> bool:
+    return _SESSION["key"] == (quality, device) and _SESSION["session"] is not None
 
 
-def warm_cutout(quality: str) -> dict:
+def warm_cutout(quality: str, device: str = "auto") -> dict:
     """Start loading the model in the background (when it's downloaded), so
     it's ready by the time Extract is clicked."""
     quality = quality if quality in CUT_MODELS else "best"
-    if cutout_model_ready(quality) and not cutout_loaded(quality) and not _SESSION_LOCK.locked():
-        threading.Thread(target=lambda: _safe_warm(quality), daemon=True).start()
-    return {"loaded": cutout_loaded(quality)}
+    device = device if device in ("auto", "gpu", "cpu") else "auto"
+    if cutout_model_ready(quality) and not cutout_loaded(quality, device) and not _SESSION_LOCK.locked():
+        threading.Thread(target=lambda: _safe_warm(quality, device), daemon=True).start()
+    return {"loaded": cutout_loaded(quality, device)}
 
 
-def _safe_warm(quality: str) -> None:
+def _safe_warm(quality: str, device: str) -> None:
     try:
-        _cut_session(quality)
+        _cut_session(quality, device)
     except Exception:  # noqa: BLE001 - Extract will load it and report the problem
         pass
 
 
 def cutout_status() -> dict:
-    return {"ready": {q: cutout_model_ready(q) for q in CUT_MODELS},
+    g = gpu_provider()
+    return {"gpu": {"available": bool(g), "engine": {"DmlExecutionProvider": "DirectML", "CUDAExecutionProvider": "CUDA"}.get(g, "")},
+            "ready": {q: cutout_model_ready(q) for q in CUT_MODELS},
             "loaded": {q: cutout_loaded(q) for q in CUT_MODELS},
             "models": {q: {k: m[k] for k in ("label", "mb", "ram_gb")} for q, m in CUT_MODELS.items()},
             "free_gb": available_memory_gb(), "model_dir": str(paths.rembg_model_home())}
@@ -1311,19 +1348,25 @@ def _download_model(quality: str, job) -> bool:
                 pass
 
 
-def start_cutout(photo_paths: list[str], out_dir: str, quality: str = "best") -> jobs.Job:
+def start_cutout(photo_paths: list[str], out_dir: str, quality: str = "best", device: str = "auto") -> jobs.Job:
     quality = quality if quality in CUT_MODELS else "best"
+    device = device if device in ("auto", "gpu", "cpu") else "auto"
 
     def work(job):
         from photoextractor import core
         if not cutout_model_ready(quality) and not _download_model(quality, job):
             return {"out_dir": out_dir, "ok": 0, "cancelled": True}
-        if not cutout_loaded(quality):
-            job.update(message=f"Loading the {_cut_model(quality)['label']} model (once per session)…", busy=True)
-        session = _cut_session(quality)
-        job.update(message="", busy=False)
+        t_load = time.perf_counter()
+        if not cutout_loaded(quality, device):
+            where = "the graphics card" if device != "cpu" and gpu_provider() else "the CPU"
+            job.update(message=f"Loading the {_cut_model(quality)['label']} model on {where} (once per session)…", busy=True)
+        session = _cut_session(quality, device)
+        load_s = time.perf_counter() - t_load
+        used = _SESSION["device"] or _device_of(session)
+        job.update(message="", busy=False, device=used)
         out = Path(out_dir)
         ok = 0
+        t0 = time.perf_counter()
         for i, p in enumerate(photo_paths, 1):
             if job.cancelled:
                 break
@@ -1339,5 +1382,8 @@ def start_cutout(photo_paths: list[str], out_dir: str, quality: str = "best") ->
             except Exception as exc:
                 job.add_item({"path": p, "error": f"{type(exc).__name__}: {exc}"})
             job.update(done=i)
-        return {"out_dir": str(out), "ok": ok, "cancelled": job.cancelled, "quality": quality}
+        secs = time.perf_counter() - t0
+        return {"out_dir": str(out), "ok": ok, "cancelled": job.cancelled, "quality": quality,
+                "device": used, "seconds": round(secs, 2), "load_seconds": round(load_s, 2),
+                "per_photo": round(secs / max(1, ok), 2) if ok else None}
     return jobs.start("cutout", work, total=len(photo_paths))

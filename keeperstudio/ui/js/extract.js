@@ -1,16 +1,18 @@
 // Keeper Studio UI — extract. Plain scripts sharing one global scope, loaded in order by index.html.
 'use strict';
 /* ============================================================= Extract ==== */
+// "today", "yesterday", "3 days ago" for a time in ms.
+function ago(t) { const d = Math.floor((Date.now() - t) / 864e5); return !t ? '' : d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; }
 const Cut = {
   scope: 'all', outDir: '', outCustom: false, existing: {}, job: null, jobState: null, result: null, ready: null, view: 'cut', errors: [],
-  quality: 'best', status: null, qLoaded: false, refined: {},
+  quality: 'best', device: 'auto', status: null, qLoaded: false, refined: {},
   async libraryLoaded() {
     this.result = null; this.existing = {}; this.errors = [];
     const saved = S.root ? await DB.get('kv', 'cutout|' + S.root).catch(() => null) : null;
     this.outCustom = !!saved; this.outDir = saved || (S.root ? `${S.root}_cutouts` : '');
   },
   async refresh() {
-    if (!this.qLoaded) { this.qLoaded = true; const q = await DB.get('kv', 'cutout|quality').catch(() => null); if (q === 'best' || q === 'fast') this.quality = q; }
+    if (!this.qLoaded) { this.qLoaded = true; const q = await DB.get('kv', 'cutout|quality').catch(() => null); if (q === 'best' || q === 'fast') this.quality = q; const dv = await DB.get('kv', 'cutout|device').catch(() => null); if (['auto', 'gpu', 'cpu'].includes(dv)) this.device = dv; }
     try { this.status = await api('/api/cutout/status', {}); this.ready = !!this.status.ready[this.quality]; } catch {}
     this.warm();
     if (this.outDir && S.photos.length) {
@@ -23,7 +25,20 @@ const Cut = {
   enter() { if (S.selected.size && !this.job) this.scope = 'selected'; this.refresh(); this.render(); },
   render() { renderView(); renderLeft(); renderRight(); },
   // Load the model in the background while you pick photos, so Extract starts right away.
-  warm() { if (this.ready && !this.job) api('/api/cutout/warm', { quality: this.quality }).catch(() => {}); },
+  warm() { if (this.ready && !this.job) api('/api/cutout/warm', { quality: this.quality, device: this.device }).catch(() => {}); },
+  setDevice(d) { this.device = d; DB.put('kv', 'cutout|device', d).catch(() => {}); this.warm(); renderLeft(); },
+  gpuOk() { return !!(this.status && this.status.gpu && this.status.gpu.available); },
+  // Where Extract runs, and the timer: each run's seconds per photo, kept for comparing.
+  deviceHTML() {
+    const g = this.status && this.status.gpu, ok = this.gpuOk();
+    const T = prefs.cutTimes || {}, fmtS = v => v == null ? '' : v < 10 ? v.toFixed(1) + ' s' : Math.round(v) + ' s';
+    const row = (q, d) => { const t = T[`${q}|${d}`]; return t ? `<div class="spd-row"><span>${d === 'gpu' ? 'Graphics card' : 'CPU'}</span><b>${fmtS(t.per)}</b><i>a photo · ${plural(t.n, 'photo')} ${ago(t.at)}</i></div>` : ''; };
+    const q = this.quality, a = T[`${q}|gpu`], c = T[`${q}|cpu`];
+    const cmp = a && c && a.per > 0 ? `<div class="spd-x">Graphics card is <b>${(c.per / a.per).toFixed(1)}×</b> ${c.per >= a.per ? 'faster' : 'slower'} with ${q === 'best' ? 'Best' : 'Fast'}</div>` : '';
+    return `<div class="pad">${segHTML('cutDevice', this.device, [['auto', 'Auto'], ['gpu', 'Graphics card'], ['cpu', 'CPU']])}
+      <div class="hint tight" style="margin-top:6px">${!this.status ? 'Checking…' : ok ? `Graphics card found (${esc(g.engine)}). Auto uses it.` : 'No graphics card this app can use was found, so everything runs on the CPU.'}</div>
+      ${row(q, 'gpu') || row(q, 'cpu') ? `<div class="spd">${row(q, 'gpu')}${row(q, 'cpu')}${cmp}</div>` : `<div class="hint tight">Run Extract to time it. Try both to compare.</div>`}</div>`;
+  },
   setQuality(q) { this.quality = q; DB.put('kv', 'cutout|quality', q).catch(() => {}); this.ready = this.status ? !!this.status.ready[q] : null; this.warm(); renderLeft(); },
   qualityHTML() {
     const st = this.status, m = st && st.models[this.quality], free = st && st.free_gb;
@@ -43,10 +58,12 @@ const Cut = {
       + sectionHTML('cu-out', 'Save extracted photos to', `<div class="pad"><div class="pathrow"><span class="path" title="${esc(this.outDir)}">${esc(this.outDir || 'Open a folder first')}</span></div>
         <div class="btn-row"><button class="btn sm" data-cut="out-change">Change…</button>${this.outCustom ? '<button class="btn sm" data-cut="out-default">Use default</button>' : ''}</div>
         <div class="hint tight">Each photo becomes a PNG with a transparent background, named like the original.</div></div>`)
-      + sectionHTML('cu-quality', 'Quality', this.qualityHTML());
+      + sectionHTML('cu-quality', 'Quality', this.qualityHTML())
+      + sectionHTML('cu-device', 'Run on', this.deviceHTML());
     let foot = '';
-    if (this.job && this.jobState && !this.jobState.finished) foot = progressHTML(this.jobState, 'Extracting');
-    else if (this.result) foot = `<div class="job-card done"><div class="job-top"><b>${this.result.cancelled ? 'Stopped' : 'Done'}</b></div><div class="hint tight">${plural(this.result.ok, 'photo')} extracted${this.errors.length ? ` · ${this.errors.length} failed` : ''}.</div><div class="btn-row"><button class="btn sm" data-cut="open-out">Open folder</button></div></div>`;
+    const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    if (this.job && this.jobState && !this.jobState.finished) foot = progressHTML(this.jobState, 'Extracting') + `<div class="spd-live">⏱ ${clock((Date.now() - this.t0) / 1000)}${this.jobState.device ? ` · on the ${this.jobState.device === 'gpu' ? 'graphics card' : 'CPU'}` : ''}</div>`;
+    else if (this.result) { const R = this.result; foot = `<div class="job-card done"><div class="job-top"><b>${R.cancelled ? 'Stopped' : 'Done'}</b>${R.seconds != null ? `<span class="spd-done">⏱ ${clock(R.seconds)}</span>` : ''}</div><div class="hint tight">${plural(R.ok, 'photo')} extracted${this.errors.length ? ` · ${this.errors.length} failed` : ''}${R.per_photo ? ` · ${R.per_photo < 10 ? R.per_photo.toFixed(1) : Math.round(R.per_photo)} s a photo on the ${R.device === 'gpu' ? 'graphics card' : 'CPU'}` : ''}.${R.load_seconds > 1 ? ` Loading the model took ${Math.round(R.load_seconds)} s more.` : ''}</div><div class="btn-row"><button class="btn sm" data-cut="open-out">Open folder</button></div></div>`; }
     $('#left').innerHTML = `<div class="scroll">${html}</div><div class="left-foot col">${foot}<button class="btn primary big" data-cut="run" ${this.job || !list.length ? 'disabled' : ''}>Extract (${list.length})</button></div>`;
   },
   right() {
@@ -92,7 +109,8 @@ const Cut = {
         <div class="m-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" data-go>Extract ${list.length}</button></div>`,
         card => $('[data-go]', card).addEventListener('click', () => { closeModal(); this.run2(list, true); }));
     }
-    let id; try { id = (await api('/api/cutout/run', { paths: list.map(p => p.path), out_dir: this.outDir, quality: this.quality })).job; } catch (e) { return toast(esc(e.message)); }
+    let id; try { id = (await api('/api/cutout/run', { paths: list.map(p => p.path), out_dir: this.outDir, quality: this.quality, device: this.device })).job; } catch (e) { return toast(esc(e.message)); }
+    this.t0 = Date.now(); clearInterval(this.tick); this.tick = setInterval(() => { if (S.module === 'cutout' && this.job) { const el = $('#left .spd-live'); if (el) el.firstChild.textContent = el.firstChild.textContent.replace(/⏱ [\d:]+/, `⏱ ${Math.floor((Date.now() - this.t0) / 60000)}:${String(Math.floor((Date.now() - this.t0) / 1000) % 60).padStart(2, '0')}`); } }, 1000);
     this.job = id; this.errors = []; this.result = null; this.jobState = { id, busy: true, total: list.length, done: 0, message: 'Getting the model ready…' }; renderLeft();
     const fin = await pollJob(id, s => {
       this.jobState = s;
@@ -100,9 +118,11 @@ const Cut = {
       this.stamp = Date.now();
       if (S.module === 'cutout') { renderLeft(); if (s.items.some(it => it.path === (S.byId.get(S.active) || {}).path)) renderView(); }
     });
-    this.job = null; this.jobState = null; this.refresh();
+    this.job = null; this.jobState = null; clearInterval(this.tick); this.refresh();
     if (fin.error) { this.render(); return toast('Extract failed: ' + esc(fin.error), 6000); }
-    this.result = fin.result; this.render();
+    this.result = fin.result;
+    if (fin.result.per_photo && fin.result.ok >= 1) { prefs.cutTimes = { ...(prefs.cutTimes || {}), [`${fin.result.quality}|${fin.result.device}`]: { per: fin.result.per_photo, n: fin.result.ok, at: Date.now() } }; savePrefs(); }
+    this.render();
     toast(`${plural(fin.result.ok, 'photo')} extracted <button class="toast-link" onclick="reveal(${esc(JSON.stringify(fin.result.out_dir))})">Show</button>`, 5000);
   },
   key(e, k) { return Rf.key(e, k); },

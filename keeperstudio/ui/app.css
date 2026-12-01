@@ -1155,3 +1155,9 @@ textarea:focus{border-color:var(--accent)}
 .sk-tag{margin:0 12px 8px;font-size:12px;color:var(--muted)}
 .o-2x{font-size:10.5px;padding:1px 6px;border-radius:4px;background:rgba(47,155,255,.16);color:#2F9BFF;white-space:nowrap}
 .ck-dot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:6px;background:currentColor}
+
+/* Extract: run on + timer */
+.spd{margin-top:8px;display:flex;flex-direction:column;gap:3px}.spd-row{display:flex;align-items:baseline;gap:6px;font-size:12px;flex-wrap:wrap}
+.spd-row span{width:88px;flex:none;color:var(--muted);white-space:nowrap}.spd-row b{font-weight:600;min-width:44px}.spd-row i{font-style:normal;color:var(--dim);font-size:11.5px}
+.spd-x{font-size:12.5px;color:#2F9BFF;margin-top:3px}.spd-x b{font-weight:600}
+.spd-live{font-size:12.5px;color:var(--muted);margin:-2px 0 8px;font-variant-numeric:tabular-nums}.spd-done{margin-left:auto;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
