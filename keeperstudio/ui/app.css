@@ -1114,3 +1114,24 @@ textarea:focus{border-color:var(--accent)}
 .kit-new{margin:8px 0 4px;display:flex;align-items:center;gap:10px}
 .kit-diff{max-height:52vh;overflow:auto;margin:6px 0}.kit-sec{margin:10px 0}.kit-sec>b{display:block;font-weight:500;margin-bottom:3px}.kit-sec li b{font-weight:500}
 .kit-sec ul{margin:2px 0 0 18px;padding:0}.kit-scroll{max-height:150px;overflow:auto}.kit-yours{color:#E3A04F;font-size:12px;margin-left:4px}
+
+/* Envelope view: team photo beside the player's */
+.ef-pc{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}.ef-pc>span:last-child{font-size:10.5px;color:#4a5866;white-space:nowrap}.ef-pc b{color:#111;font-weight:600}
+.ef-ph.team.need{outline:2px solid #2F9BFF;outline-offset:1px}.ef-ph.team.ref{opacity:.78}
+.ef-ph.team.none{width:92px;background:transparent;border:1.5px dashed #8aa;display:flex;flex-direction:column;align-items:center;justify-content:center;font:11px/1.3 inherit;color:#4a5866;cursor:pointer;padding:0}
+.ef-ph.team.none u{color:#1f6fd1;text-decoration:none}.ef-ph.team.none.need{border-color:#2F9BFF}
+.ef-uses{font-size:11px;color:#1f6fd1}
+
+/* Envelope entry panel: team photo beside the player's */
+.photo-row .tcol{display:flex;flex-direction:column;align-items:center;gap:3px;flex:none}.photo-row .tcol>span{font-size:10.5px;color:var(--dim);white-space:nowrap}
+.photo-row .thumb.team{width:96px;height:64px;cursor:zoom-in}.photo-row .thumb.team.need{outline:2px solid #2F9BFF;outline-offset:1px}.photo-row .thumb.team.ref{opacity:.7}
+.photo-row .thumb.team.none{cursor:default}.photo-row button.thumb.team.pick{cursor:pointer;background:transparent;border:1.5px dashed var(--border-2);color:var(--dim);font-size:10.5px;line-height:1.3;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0}
+.photo-row button.thumb.team.pick u{color:#2F9BFF;text-decoration:none}.photo-row button.thumb.team.pick.need{border-color:#2F9BFF}
+.photo-row:has(.tcol){flex-wrap:wrap;align-items:flex-end}.photo-row:has(.tcol) .col{flex-basis:100%}
+
+/* Envelope list: team photo left of the player's */
+.otbl .o-pair{display:flex;align-items:center;gap:4px}
+.otbl .o-tth{width:42px;height:28px;object-fit:cover;border-radius:3px;display:block;border:1px solid var(--border-2);background:#1a1d22;cursor:zoom-in;flex:none}
+.otbl .o-tth.need{border-color:#2F9BFF;box-shadow:0 0 0 1px #2F9BFF}.otbl .o-tth.ref{opacity:.6}
+.otbl .o-tth.none{cursor:default;background:transparent;border:1px dashed var(--border-2)}.otbl .o-tth.none.need{border-color:#2F9BFF}
+.otbl .o-tth.blank{visibility:hidden;cursor:default}

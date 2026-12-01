@@ -93,6 +93,36 @@ const Ord = {
       });
     });
   },
+  // The envelope's prints that come from its team's group photo (Memory Mates, team 5x7/8x10).
+  efTeamUses(o) {
+    const out = [];
+    for (const l of o.lines || []) {
+      const p = this.prod(l.product_id); if (!p || !(+l.qty)) continue;
+      if (p.contents && p.contents['memory-mate'] && !out.includes('Memory Mate')) out.push('Memory Mate');
+      if (p.team && !out.includes(p.label)) out.push(p.label);
+    }
+    return out;
+  },
+  // The same team photo in the envelope entry panel, left of the player's thumbnail.
+  panelTeamHTML(d) {
+    if (!d.team) return '';
+    const t = (this.d && this.d.teams || []).find(x => x.name === d.team), stem = (t && t.image) || '', ph = stem ? this.photoFor(stem) : null;
+    const uses = this.efTeamUses(d), cls = uses.length ? 'need' : 'ref';
+    const tip = `${d.team} team photo${stem ? ' ' + stemOf(stem) : ''}${uses.length ? ` — used for ${uses.join(', ')}` : ' — this envelope has no team prints'}`;
+    const body = ph ? `<div class="thumb team ${cls}" data-ord="team-view" data-id="${ph.id}" style="background-image:url(&quot;${esc(thumbUrl(ph.path, 300))}&quot;)" title="${esc(tip)} · click to see it bigger"></div>`
+      : stem ? `<div class="thumb team none ${cls}" title="${esc(stem)} isn't in the open folder">not in the<br>open folder</div>`
+      : `<button class="thumb team none pick ${uses.length ? 'need' : ''}" data-ord="team-photo" data-team="${esc(d.team)}" title="Pick ${esc(d.team)}'s group photo">No team photo<u>Pick…</u></button>`;
+    return `<div class="tcol" id="ordTeamTh">${body}<span>Team${stem ? ` · ${esc(stemOf(stem))}` : ''}</span></div>`;
+  },
+  // The team's group photo, left of the player's: outlined when this envelope prints it.
+  efTeamHTML(o) {
+    if (!o.team) return '';
+    const t = (this.d && this.d.teams || []).find(x => x.name === o.team), stem = (t && t.image) || '', ph = stem ? this.photoFor(stem) : null;
+    const need = this.efTeamUses(o).length > 0;
+    if (ph) return `<div class="ef-pc"><img class="ef-ph team ${need ? 'need' : 'ref'}" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="${esc(o.team)} team photo — click to see it bigger"><span>Team · <b>${esc(stemOf(stem))}</b></span></div>`;
+    if (stem) return `<div class="ef-pc"><span class="ef-ph team none" title="${esc(stem)} isn't in the open folder"></span><span>Team · <b>${esc(stemOf(stem))}</b></span></div>`;
+    return `<div class="ef-pc"><button class="ef-ph team none pick ${need ? 'need' : ''}" data-ord="team-photo" data-team="${esc(o.team)}" title="Pick ${esc(o.team)}'s group photo">No team photo<u>Pick…</u></button><span>Team</span></div>`;
+  },
   // ---------- Form view: an envelope drawn like the paper order form, in the app ----------
   formHTML(o) {
     const s = o.summary || {}, sh = this.shoot() || {}, $$m = c => fmt$(c || 0);
@@ -114,8 +144,8 @@ const Ord = {
     const line = (l, v) => `<div><b>${l}</b><i>${esc(v || '')}</i></div>`;
     let day = sh.date || ''; try { if (day) day = fmtDay(day); } catch {}
     return `<div class="ef-page"><div class="ef-logo"><img src="/ui/logo.jpg" alt="Jamie Bexten Photography"></div>
-      <div class="ef-strip">${ph ? `<img class="ef-ph" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="Click to see it bigger">` : '<span class="ef-ph none"></span>'}
-        <div class="ef-who"><b>${esc(stem || 'No photo picked')}</b><span>Envelope ${esc(o.envelope || '-')} · ${esc(o.team || 'No team')} · ${esc(sh.name || '')}</span></div><span class="tb-spacer"></span>
+      <div class="ef-strip">${this.efTeamHTML(o)}<div class="ef-pc">${ph ? `<img class="ef-ph" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="Click to see it bigger">` : '<span class="ef-ph none"></span>'}<span>Player${stem ? ` · <b>${esc(stemOf(stem))}</b>` : ''}</span></div>
+        <div class="ef-who"><b>${esc(stem || 'No photo picked')}</b><span>Envelope ${esc(o.envelope || '-')} · ${esc(o.team || 'No team')} · ${esc(sh.name || '')}</span>${this.efTeamUses(o).length ? `<span class="ef-uses">Team photo used for: ${esc(this.efTeamUses(o).join(', '))}</span>` : ''}</div><span class="tb-spacer"></span>
         <div class="ef-tot">Total <b>${$$m(s.total_cents)}</b><br>${esc(pay)}${tag ? ` · <span class="ef-tag">${tag}</span>` : ''}</div></div>
       <div class="ef-head">PAYMENT DUE DAY OF SHOOT. CASH/CHECKS ACCEPTABLE. PLEASE PLACE AN <b>X</b> OR <b>QTY</b> BY CHOICE.<br>CHECKS PAYABLE TO: <b>Jamie Bexten Photography</b></div>
       <div class="ef-pk"><div>${pk.slice(0, half).map(pkHTML).join('')}</div><div>${pk.slice(half).map(pkHTML).join('')}</div></div>
@@ -154,6 +184,7 @@ const Ord = {
         const sb = t.closest('[data-efstep]'); if (sb) return step(card, +sb.dataset.efstep);
         if (t.closest('[data-efedit]')) { closeModal(); return this.select(cur); }
         if (t.closest('[data-efpdf]')) return this.envelopesPdf([cur]);
+        const tp = t.closest('[data-ord="team-photo"]'); if (tp) { closeModal(); this.teamPhoto(tp.dataset.team); return; }
         const ph = t.closest('[data-efphoto]'); if (ph) { const pid = +ph.dataset.efphoto; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); }
       });
       onKey = e => {
@@ -600,6 +631,7 @@ const Ord = {
     // paid in full stays paid in full when the order changes
     if (d.paid_method && d.paid_cents === before) d.paid_cents = this.price(d.lines).total;
     this.changed(true);
+    const tt = $('#ordTeamTh'); if (tt) tt.outerHTML = this.panelTeamHTML(d);  // outline follows Memory Mate / team prints
   },
   togglePkg(letter, add) {
     const p = this.products('package').find(p => p.letter.toLowerCase() === letter.toLowerCase()); if (!p || !this.draft) return false;
@@ -1653,7 +1685,16 @@ const Ord = {
     if (!this.thumbs()) return `<td>${txt}</td><td class="o-thc off"></td>`;
     const p = pic ? this.photoFor(pic) : null;
     const th = p ? `<img class="o-th" src="${thumbUrl(p.path)}" loading="lazy" alt="" draggable="false" data-othumb="${o.id}" title="${esc(pic)} — click to see it bigger">` : pic && S.photos.length ? `<span class="o-th none" title="${esc(pic)} isn't in the open folder"></span>` : pic ? '<span class="o-th none" title="Open the shoot folder to see the photos"></span>' : '';
-    return `<td>${txt}</td><td class="o-thc">${th}</td>`;
+    return `<td>${txt}</td><td class="o-thc"><div class="o-pair">${this.rowTeamThumb(o)}${th}</div></td>`;
+  },
+  // The team's group photo, small, left of the player's in the envelope list.
+  rowTeamThumb(o) {
+    if (!o.team) return '<span class="o-tth blank"></span>';
+    const t = (this.d && this.d.teams || []).find(x => x.name === o.team), stem = (t && t.image) || '', p = stem ? this.photoFor(stem) : null;
+    const uses = this.efTeamUses(o), cls = uses.length ? 'need' : 'ref';
+    const tip = `${o.team} team photo${stem ? ' ' + stemOf(stem) : ''}${uses.length ? ` — used for ${uses.join(', ')}` : ''}`;
+    if (p) return `<img class="o-tth ${cls}" src="${thumbUrl(p.path)}" loading="lazy" alt="" draggable="false" data-otteam="${p.id}" title="${esc(tip)} — click to see it bigger">`;
+    return `<span class="o-tth none ${uses.length ? 'need' : ''}" title="${esc(stem ? `${stem} isn't in the open folder` : `${o.team} has no team photo yet`)}"></span>`;
   },
   labCenter(v) {
     const L = this.lab;
@@ -1708,7 +1749,7 @@ const Ord = {
   },
   photoHTML(d) {
     const stem = d.edited || d.image, ph = stem ? this.photoFor(stem) : null, act = S.byId.get(S.active);
-    return `<div class="photo-row"><div class="thumb ${ph ? '' : 'none'}" ${ph ? `style="background-image:url(&quot;${esc(thumbUrl(ph.path, 200))}&quot;)" title="${esc(ph.name)}"` : ''}>${ph ? '' : stem ? 'not in the<br>open folder' : 'no photo'}</div>
+    return `<div class="photo-row">${this.panelTeamHTML(d)}<div class="thumb ${ph ? '' : 'none'}" ${ph ? `style="background-image:url(&quot;${esc(thumbUrl(ph.path, 200))}&quot;)" title="${esc(ph.name)}"` : ''}>${ph ? '' : stem ? 'not in the<br>open folder' : 'no photo'}</div>
       <div class="col"><label class="fld" style="margin:0"><span>Photo to print</span><input data-of="image" list="ordFrames" value="${esc(d.image)}" placeholder="5371 or IMG_5371" spellcheck="false"></label>
       ${this.autoPhoto && !d.id ? '<div class="muted small">Next photo in the filmstrip. Not them? Click the right photo.</div>' : ''}
       <div class="btn-row" style="margin:0">${act && stemOf(act.name) !== stemOf(d.image) ? `<button class="btn sm" data-ord="use-photo" title="Use the photo selected in the filmstrip">Use ${esc(stemOf(act.name))}</button>` : `<span class="muted small">${S.photos.length ? 'Click a photo in the filmstrip to use it' : 'Open the shoot’s folder to pick from the filmstrip'}</span>`}</div></div></div>
@@ -1868,6 +1909,7 @@ const Ord = {
       const ph = $('#right .photo-row'); if (ph) keepScroll('#right', () => this.right());
     }
     if (el.dataset.of === 'paid') { if (el.value) el.value = (d.paid_cents / 100).toFixed(2); const t = $('#ordTotal'); if (t) t.innerHTML = this.totalHTML(this.price(d.lines), d); }
+    if (el.dataset.of === 'team') { const ph = $('#right .photo-row'); if (ph) keepScroll('#right', () => this.right()); }
     if (el.dataset.of === 'team' && d.team && this.d) {
       const t = this.d.teams.find(x => x.name === d.team);
       if (!t) { const s = this.shoot(); toast(`New team “${esc(d.team)}” - it's added to ${esc(s ? s.name : 'this shoot')}'s team list`, 3500); }
@@ -2031,6 +2073,7 @@ function bindModuleEvents() {
       const so = t.closest('[data-osort]'); if (so) { const k = so.dataset.osort; Ord.sort = Ord.sort.k === k ? { k, dir: -Ord.sort.dir } : { k, dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.paintRows(); return; }
       const tb = t.closest('[data-othumb]'); if (tb) { Ord.thumbHover(null);  Ord.select(+tb.dataset.othumb).then(() => { if (!(prefs.ordPv && prefs.ordPv.open)) Ord.pvToggle(); else Ord.pvPaint(); }); return; }
       const rf = t.closest('[data-ord=row-form]'); if (rf) { Ord.orderHover(null); Ord.openForm(+rf.dataset.id); return; }
+      const tt = t.closest('[data-otteam]'); if (tt) { const pid = +tt.dataset.otteam; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); return; }
       const tr = t.closest('tr[data-oid]'); if (tr) { Ord.clickRow(+tr.dataset.oid, e); return; }
       const ex = t.closest('[data-oexp]'); if (ex) { Ord.preview(ex.dataset.oexp); return; }
       const bp = t.closest('[data-bulkpay]'); if (bp) { e.stopPropagation(); return Ord.bulkPay(bp.dataset.bulkpay); }
@@ -2042,7 +2085,7 @@ function bindModuleEvents() {
         else if (a === 'delete') Ord.del(); else if (a === 'team-photo') Ord.teamPhoto(oa.dataset.team); else if (a === 'team-rename') Ord.renameTeam(oa.dataset.team);
         else if (a === 'use-photo') { const p = S.byId.get(S.active); if (p && Ord.draft) { Ord.draft.image = stemOf(p.name); Ord.changed(true); } }
         else if (a === 'import') Ord.importWeb(); else if (a === 'prices') Ord.openPrices(); else if (a === 'select-photos') Ord.selectOrdered();
-        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian();
+        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'team-view') { const pid = +oa.dataset.id; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); } else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian();
         else if (a === 'picks-only') Ord.setPicksOnly(!Ord.picksOnly());
         else if (a === 'cancel-team-pick') Ord.endTeamPick();
         else if (a === 'select-all') Ord.selectAllRows(); else if (a === 'clear-multi') Ord.clearMulti(); else if (a === 'bulk-apply') Ord.bulkApply();
