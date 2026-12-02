@@ -50,6 +50,21 @@ class UserConfigTest(unittest.TestCase):
         self.assertIn("# new build", paths.config_path().read_text(encoding="utf-8"))
         self.assertAlmostEqual(self.val("visible_fraction"), 0.8)
 
+    def test_same_build_unzipped_to_a_new_folder_points_at_the_new_folder(self):
+        engine.write_tunables({"landscape.visible_fraction": 0.8})
+        self.assertIn(self.app.resolve().as_posix() + "/luts", paths.config_path().read_text(encoding="utf-8"))
+        # the old folder deleted, the identical build unzipped somewhere else
+        new = Path(self.tmp.name) / "KeeperStudio-Windows"
+        new.mkdir()
+        (new / "config.yaml").write_text((self.app / "config.yaml").read_text(encoding="utf-8"), encoding="utf-8")
+        self.app = new
+        paths._user_cfg["seen"] = None
+        engine._extra_cache.clear()
+        text = paths.config_path().read_text(encoding="utf-8")
+        self.assertIn(new.resolve().as_posix() + "/luts", text)
+        self.assertNotIn(str((Path(self.tmp.name) / "app").resolve().as_posix()), text)
+        self.assertAlmostEqual(self.val("visible_fraction"), 0.8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,7 +62,9 @@ def config_path() -> Path:
     if _user_cfg["seen"] == seen and user.exists():
         return user
     import hashlib
-    h = hashlib.sha1(ship.read_bytes()).hexdigest()
+    # the app folder is part of it: the copy points at models\ and luts\ in the folder it
+    # was made from, so a new build unzipped somewhere else needs a fresh copy
+    h = hashlib.sha1(ship.read_bytes() + str(ship.parent.resolve()).encode("utf-8")).hexdigest()
     mark = data_dir() / "config.shipped"
     if not user.exists() or (mark.read_text().strip() if mark.exists() else "") != h:
         _make_user_config(ship, user)
