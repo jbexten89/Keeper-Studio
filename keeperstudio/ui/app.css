@@ -1174,3 +1174,6 @@ textarea:focus{border-color:var(--accent)}
 
 .lab-it.pvable{cursor:pointer}.lab-it.pvable:hover{background:#15191E}.lab-it.on{background:rgba(47,155,255,.12);box-shadow:inset 2px 0 0 #2F9BFF}
 .mer-where{display:flex;flex-direction:column;gap:3px;background:var(--raised);border-radius:6px;padding:8px 10px;margin:4px 0 6px}.mer-where .mw-path{font-size:12.5px;word-break:break-all;background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:6px 8px}
+
+.lab-mates{margin:-4px 0 12px;font-size:13px}
+.lab-mates b{color:var(--accent,#2F9BFF);font-weight:600}

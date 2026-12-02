@@ -124,6 +124,16 @@ def run() -> int:
             errors.append("Orders: dragging JV above Varsity didn't move it")
         step("Orders: all teams", lambda: pg.click("#left [data-oteam='all']"))
         step("Orders: lab order", lambda: pg.click("[data-seg='ordView'] [data-v='lab']"), 1200)
+        STEPS.append("Lab order: Memory Mates to assemble")
+        if pg.locator(".lab-mates").count() != 1 or "Memory Mate" not in pg.inner_text(".lab-mates"):
+            errors.append("Lab order: the Memory Mates to assemble line is missing")
+        if os.environ.get("KS_SHOTS"):
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "lab.png"))
+        step("Check order", lambda: pg.evaluate("() => Ord.openCheck()"), 900)
+        step("Check order: Done", lambda: pg.click(".ck-card [data-close]"), 500)
+        STEPS.append("Check order: Done closes it")
+        if not pg.evaluate("() => document.querySelector('#modal').classList.contains('hidden')"):
+            errors.append("Check order: Done didn't close the window")
         step("Orders: analysis", lambda: pg.click("[data-seg='ordView'] [data-v='an']"), 1200)
         step("Analysis: next team", lambda: pg.keyboard.press("ArrowDown"), 900)
         step("Analysis: all shoots", lambda: pg.click("[data-seg='anScope'] [data-v='all']"), 900)

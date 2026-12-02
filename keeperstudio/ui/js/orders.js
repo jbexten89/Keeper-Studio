@@ -178,6 +178,7 @@ const Ord = {
     openModal('<div></div>', card => {
       card.classList.add('ck-card'); paint(card);
       card.addEventListener('click', async e => {
+        if (e.target.closest('[data-close]')) return closeModal();  // drawn after openModal wired its close buttons
         const b = e.target.closest('[data-ck]'); if (!b) return;
         const a = b.dataset.ck;
         if (a === 'recheck') return paint(card);
@@ -1888,6 +1889,7 @@ const Ord = {
       ${L.crops_dir && !L.crops_exists ? `<div class="banner amber inline">That crops folder isn’t there any more — choose where Crop exported this shoot.</div>` : ''}
       ${noPic.length ? `<div class="banner amber inline">No photo picked yet for ${esc(noPic.slice(0, 5).join(', '))}${noPic.length > 5 ? ` and ${noPic.length - 5} more` : ''}</div>` : ''}
       <div class="lab-sum"><span><b>${prints}</b>to print</span><span><b>${need}</b>files</span>${L.crops_exists ? `<span><b>${found}</b>found</span><span><b>${need - found}</b>not cropped yet</span>` : ''}</div>
+      ${L.mates ? `<div class="lab-mates"><b>${L.mates}</b> Memory Mate${L.mates === 1 ? '' : 's'} to assemble <span class="muted">— uses ${L.mates} individual 5x7${L.mates === 1 ? '' : 's'} + ${L.mates} team 5x7${L.mates === 1 ? '' : 's'}, already counted in the 5x7s below</span></div>` : ''}
       ${L.groups.map(g => `<div class="lab-grp"><header><b>${esc(g.group)}</b><span>${plural(g.qty, /wallet/i.test(g.group) ? 'sheet' : 'print')} · ${plural(g.files, 'file')}</span></header>${g.items.map(it => `<div class="lab-it ${it.found ? 'pvable' : ''} ${this.pvLab && it.found && this.pvLab.path === it.found ? 'on' : ''}" ${it.found ? `data-labpv="${esc(it.found)}" data-labt="${esc(it.file)}" data-labg="${esc(g.group)}" data-labw="${esc(it.for.join(', '))}" title="Click to see this crop in the preview"` : ''}><span class="${it.found ? 'ok' : 'bad'}" title="${it.found ? 'Found in the crops folder' : it.file ? 'Not in the crops folder yet' : esc(it.why || 'No photo picked')}">${it.found ? '✓' : it.file ? '○' : '!'}</span><span class="f" title="${esc(it.found || it.file)}">${esc(it.file || it.why || 'no photo picked')}</span><span class="mc ${it.file && !it.mcode ? 'bad' : ''}" title="${esc(it.mcode ? `Meridian: ${it.mname} ×${it.mqty}` : 'No Meridian product code yet: set one under Prices…, or order it on the website')}">${it.mcode ? esc(it.mcode) : it.file ? 'no code' : ''}</span><span class="q">×${it.qty}</span><span class="who" title="${esc(it.for.join(', '))}">${esc(it.for.join(', '))}</span></div>`).join('')}</div>`).join('') || '<div class="ord-empty">Nothing has been ordered yet.</div>'}
     </div></div>`;
   },

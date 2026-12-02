@@ -844,6 +844,7 @@ def r_lab_plan(b):
             code, per = O.meridian_code(cat, it.get("item") or "")
             it["mcode"], it["mname"], it["mqty"] = code, M.product_name(code), it["qty"] * per
     plan["meridian"] = meridian_settings()
+    plan["mates"] = sum(O.expand(o, cat)["mates"] for o in rows)  # each one: an individual 5x7 + a team 5x7
     return plan
 
 
