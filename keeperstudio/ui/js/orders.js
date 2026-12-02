@@ -1076,12 +1076,29 @@ const Ord = {
       M.ok ? 'checked by Meridian’s checker' : 'Meridian’s checker found problems',
       b => reveal(b.dataset.rep === 'pdf' ? M.pdf : M.csv));
   },
+  // Where the Meridian order folder goes: said plainly first (the Windows picker can't show a title).
+  merWhere(s) {
+    const def = dirName(this.crops) || S.root || '', sep = def.includes('\\') ? '\\' : '/', name = sanitize(`Meridian order - ${s.name}`);
+    return new Promise(res => {
+      let done = false; const end = v => { if (!done) { done = true; res(v); } };
+      openModal(`<h3>Where should the Meridian order folder go?</h3>
+        <p class="muted">Keeper Studio makes a new folder, <b>${esc(name)}</b>, with just the crops this order needs and Meridian's CSV. That folder is what you drop on Meridian's bulk-order page.</p>
+        ${def ? `<div class="mer-where"><span class="muted small">It will be</span><span class="mw-path">${esc(def + sep + name)}</span></div>` : ''}
+        <div class="m-actions"><button class="btn" data-close>Cancel</button><button class="btn" data-mw="pick">Choose another place…</button>${def ? '<button class="btn primary" data-mw="here">Put it here</button>' : ''}</div>`,
+        card => card.addEventListener('click', async e => {
+          if (e.target.closest('[data-close]')) return end(null);
+          const b = e.target.closest('[data-mw]'); if (!b) return;
+          if (b.dataset.mw === 'here') { end(def); closeModal(); return; }
+          closeModal(); end(await pickPath('folder', { initial: def }));
+        }));
+    });
+  },
   async buildMeridian(force) {
     const s = this.shoot(); if (!s || this.merBusy) return;
     if (force !== true) { const c = this.checkOrder(); if (c && c.fix.length) return this.openCheck(() => this.buildMeridian(true)); }
     const em = $('#modView [data-mer=account_email]');
     if (em && em.value.trim() !== (this.lab.meridian.account_email || '')) await this.merSet('account_email', em.value.trim());
-    const parent = await pickPath('folder', { initial: dirName(this.crops) || S.root || '' }); if (!parent) return;
+    const parent = await this.merWhere(s); if (!parent) return;
     const dest = parent + (parent.includes('\\') ? '\\' : '/') + sanitize(`Meridian order - ${s.name}`);
     this.merBusy = true; this.mer = null; this.merProg = { done: 0, total: 0, message: 'Starting…' }; renderView();
     try {
