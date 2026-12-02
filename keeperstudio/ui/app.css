@@ -1171,3 +1171,5 @@ textarea:focus{border-color:var(--accent)}
 .ef-strip>.tb-spacer+*{align-self:center}
 .ef-tag.short{background:#E3E7EC;color:#4A5866;display:inline-block;margin-top:3px}
 .env-gaps .linkish.due{color:#E3A04F}.modal-card p b.due,p.muted b.due{color:#E3A04F}
+
+.lab-it.pvable{cursor:pointer}.lab-it.pvable:hover{background:#15191E}.lab-it.on{background:rgba(47,155,255,.12);box-shadow:inset 2px 0 0 #2F9BFF}

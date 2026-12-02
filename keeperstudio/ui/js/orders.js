@@ -453,13 +453,29 @@ const Ord = {
     } else if (this.team && this.team !== 'all' && this.d) {
       const t = this.d.teams.find(x => x.name === this.team); stem = (t && t.image) || '';
       title = `${this.team} team`; sub = 'Group photo'; img = stem ? stemOf(stem) : ''; note = stem ? '' : 'No group photo yet';
-    } else { title = 'Preview'; sub = 'Open an envelope or pick a team'; }
+    } else if (this.view === 'lab' && this.pvLab) {  // the crop file a lab print uses, exactly as it goes to Meridian
+      const L = this.pvLab;
+      $('.pv-t', el).textContent = L.file;
+      $('.pv-sub', el).innerHTML = `<span class="pv-num">${esc(L.group)} crop</span><span class="pv-who">${esc(L.who)}</span>`;
+      const im = $('img', el), none = $('.pv-none', el), u = previewUrl(L.path, 1600);
+      if (im.dataset.u !== u) { im.dataset.u = u; im.src = u; } im.hidden = false; none.textContent = ''; el.dataset.p = '';
+      return;
+    } else if (S.active != null && S.byId && S.byId.get(S.active)) {  // nothing open: the photo picked in the filmstrip
+      const ph = S.byId.get(S.active); stem = ph.name || ''; title = stemOf(stem); sub = this.view === 'lab' ? 'Click a print to see its crop' : 'Selected in the filmstrip'; img = '';
+    } else { title = 'Preview'; sub = this.view === 'lab' ? 'Click a print to see its crop' : 'Open an envelope or pick a team'; }
     const p = stem ? this.photoFor(stem) : null;
     $('.pv-t', el).textContent = title;
     $('.pv-sub', el).innerHTML = `<span class="pv-num">${esc(img)}</span>${note ? `<span class="pv-note">${esc(note)}</span>` : ''}<span class="pv-who">${esc(sub)}</span>`;
     const im = $('img', el), none = $('.pv-none', el);
     if (p) { const u = previewUrl(p.path, 1600); if (im.dataset.u !== u) { im.dataset.u = u; im.src = u; } im.hidden = false; none.textContent = ''; el.dataset.p = p.id; }
     else { im.hidden = true; im.removeAttribute('src'); im.dataset.u = ''; none.textContent = stem ? `${stemOf(stem)} isn't in the open folder` : (o ? 'No photo picked for this envelope' : ''); el.dataset.p = ''; }
+  },
+  // Lab order: show the crop file a print uses.
+  pvShowLab(row) {
+    this.pvLab = { path: row.dataset.labpv, file: row.dataset.labt, group: row.dataset.labg, who: row.dataset.labw };
+    if (!prefs.ordPv || !prefs.ordPv.open) { prefs.ordPv = { ...(prefs.ordPv || {}), open: true }; savePrefs(); this.modbar(); }
+    document.querySelectorAll('.lab-it.on').forEach(x => x.classList.remove('on')); row.classList.add('on');
+    this.pvPaint();
   },
   pvWire(el) {
     const save = () => savePrefs();
@@ -1847,7 +1863,7 @@ const Ord = {
       ${L.crops_dir && !L.crops_exists ? `<div class="banner amber inline">That crops folder isn’t there any more — choose where Crop exported this shoot.</div>` : ''}
       ${noPic.length ? `<div class="banner amber inline">No photo picked yet for ${esc(noPic.slice(0, 5).join(', '))}${noPic.length > 5 ? ` and ${noPic.length - 5} more` : ''}</div>` : ''}
       <div class="lab-sum"><span><b>${prints}</b>to print</span><span><b>${need}</b>files</span>${L.crops_exists ? `<span><b>${found}</b>found</span><span><b>${need - found}</b>not cropped yet</span>` : ''}</div>
-      ${L.groups.map(g => `<div class="lab-grp"><header><b>${esc(g.group)}</b><span>${plural(g.qty, /wallet/i.test(g.group) ? 'sheet' : 'print')} · ${plural(g.files, 'file')}</span></header>${g.items.map(it => `<div class="lab-it"><span class="${it.found ? 'ok' : 'bad'}" title="${it.found ? 'Found in the crops folder' : it.file ? 'Not in the crops folder yet' : esc(it.why || 'No photo picked')}">${it.found ? '✓' : it.file ? '○' : '!'}</span><span class="f" title="${esc(it.found || it.file)}">${esc(it.file || it.why || 'no photo picked')}</span><span class="mc ${it.file && !it.mcode ? 'bad' : ''}" title="${esc(it.mcode ? `Meridian: ${it.mname} ×${it.mqty}` : 'No Meridian product code yet: set one under Prices…, or order it on the website')}">${it.mcode ? esc(it.mcode) : it.file ? 'no code' : ''}</span><span class="q">×${it.qty}</span><span class="who" title="${esc(it.for.join(', '))}">${esc(it.for.join(', '))}</span></div>`).join('')}</div>`).join('') || '<div class="ord-empty">Nothing has been ordered yet.</div>'}
+      ${L.groups.map(g => `<div class="lab-grp"><header><b>${esc(g.group)}</b><span>${plural(g.qty, /wallet/i.test(g.group) ? 'sheet' : 'print')} · ${plural(g.files, 'file')}</span></header>${g.items.map(it => `<div class="lab-it ${it.found ? 'pvable' : ''} ${this.pvLab && it.found && this.pvLab.path === it.found ? 'on' : ''}" ${it.found ? `data-labpv="${esc(it.found)}" data-labt="${esc(it.file)}" data-labg="${esc(g.group)}" data-labw="${esc(it.for.join(', '))}" title="Click to see this crop in the preview"` : ''}><span class="${it.found ? 'ok' : 'bad'}" title="${it.found ? 'Found in the crops folder' : it.file ? 'Not in the crops folder yet' : esc(it.why || 'No photo picked')}">${it.found ? '✓' : it.file ? '○' : '!'}</span><span class="f" title="${esc(it.found || it.file)}">${esc(it.file || it.why || 'no photo picked')}</span><span class="mc ${it.file && !it.mcode ? 'bad' : ''}" title="${esc(it.mcode ? `Meridian: ${it.mname} ×${it.mqty}` : 'No Meridian product code yet: set one under Prices…, or order it on the website')}">${it.mcode ? esc(it.mcode) : it.file ? 'no code' : ''}</span><span class="q">×${it.qty}</span><span class="who" title="${esc(it.for.join(', '))}">${esc(it.for.join(', '))}</span></div>`).join('')}</div>`).join('') || '<div class="ord-empty">Nothing has been ordered yet.</div>'}
     </div></div>`;
   },
   totalHTML(pr, d) {
@@ -2210,6 +2226,7 @@ function bindModuleEvents() {
       const so = t.closest('[data-osort]'); if (so) { const k = so.dataset.osort; Ord.sort = Ord.sort.k === k ? { k, dir: -Ord.sort.dir } : { k, dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.paintRows(); return; }
       const tb = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-othumb]'); if (tb) { Ord.thumbHover(null);  Ord.select(+tb.dataset.othumb).then(() => { if (!(prefs.ordPv && prefs.ordPv.open)) Ord.pvToggle(); else Ord.pvPaint(); }); return; }
       const rf = t.closest('[data-ord=row-form]'); if (rf) { Ord.orderHover(null); Ord.openForm(+rf.dataset.id); return; }
+      const lp = t.closest('[data-labpv]'); if (lp) { Ord.pvShowLab(lp); return; }
       const tt = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-otteam]'); if (tt) { Ord.thumbHover(null); const pid = +tt.dataset.otteam; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); return; }
       const tr = t.closest('tr[data-oid]'); if (tr) { Ord.clickRow(+tr.dataset.oid, e); return; }
       const ex = t.closest('[data-oexp]'); if (ex) { Ord.preview(ex.dataset.oexp); return; }

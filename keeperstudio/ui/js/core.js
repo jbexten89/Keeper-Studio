@@ -541,6 +541,7 @@ function refreshSelection() {
   if (S.module !== 'library') renderLeft();
   if (S.mode !== 'grid' || S.module !== 'library') renderView();
   if (S.fs) renderFs();
+  if (S.module === 'orders' && typeof Ord !== 'undefined') Ord.pvPaint();  // the preview follows the filmstrip when nothing is open
 }
 function selectAll() { S.selected = new Set(S.view.map(p => p.id)); if (S.active == null && S.view.length) S.active = S.view[0].id; refreshSelection(); }
 function deselect() { S.selected = new Set(); S.active = null; refreshSelection(); }
