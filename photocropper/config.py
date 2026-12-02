@@ -14,16 +14,16 @@ import yaml
 from .geometry import amplification
 
 
-def _model_file(p: Path) -> str:
-    """The model beside config.yaml; if that folder is missing (an incomplete unzip),
-    the copy built into the program instead."""
+def _model_file(p: Path, folder: str = "models") -> str:
+    """The file beside config.yaml; if it's missing (an incomplete unzip), the copy
+    built into the program instead (folder: "models" or "luts")."""
     p = p.resolve()
     if p.is_file():
         return str(p)
     import sys
     for base in (getattr(sys, "_MEIPASS", None), Path(__file__).resolve().parent.parent):
         if base:
-            alt = Path(base) / "models" / p.name
+            alt = Path(base) / folder / p.name
             if alt.is_file():
                 return str(alt)
     return str(p)
@@ -379,7 +379,7 @@ def load(path: Path) -> Config:
     enhance_enabled = bool(enhance.get("enabled", False))
     lut_path = enhance.get("lut_path")
     enhance_lut_path = (
-        str((path.parent / str(lut_path)).resolve()) if lut_path is not None else None
+        _model_file(path.parent / str(lut_path), "luts") if lut_path is not None else None
     )
     if enhance_enabled and enhance_lut_path is None:
         raise ConfigError(
@@ -391,7 +391,7 @@ def load(path: Path) -> Config:
     # default one above. Optional; only needed to grade a preschool run.
     preschool_lut = enhance.get("preschool_lut_path")
     enhance_preschool_lut_path = (
-        str((path.parent / str(preschool_lut)).resolve()) if preschool_lut is not None else None
+        _model_file(path.parent / str(preschool_lut), "luts") if preschool_lut is not None else None
     )
     enhance_when = str(enhance.get("when", "before")).lower()
     if enhance_when not in ("before", "after"):

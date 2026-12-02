@@ -43,6 +43,8 @@ a = Analysis(
         ("models/face_landmarker.task", "models"),
         ("models/pose_landmarker.task", "models"),
         ("models/deeplab_v3.tflite", "models"),
+        ("luts/preset.npy", "luts"),  # and the colour presets, same reason
+        ("luts/preschool.npy", "luts"),
         ("keeperstudio/ui/index.html", "ui"),
         ("keeperstudio/ui/app.css", "ui"),
         ("keeperstudio/ui/js/*.js", "ui/js"),

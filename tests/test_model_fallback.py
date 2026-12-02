@@ -14,6 +14,8 @@ class ModelFallback(unittest.TestCase):
             p = Path(cfg.detector["model_path"])
             self.assertTrue(p.is_file(), p)
             self.assertEqual(p.name, "face_landmarker.task")
+            if cfg.enhance_lut_path:  # the colour preset too (luts folder missing)
+                self.assertTrue(Path(cfg.enhance_lut_path).is_file(), cfg.enhance_lut_path)
         finally:
             shutil.rmtree(d)
 
