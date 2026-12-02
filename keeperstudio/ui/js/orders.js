@@ -1215,6 +1215,7 @@ const Ord = {
       w.addEventListener('click', e => this.exClick(e));
       w.addEventListener('change', e => this.exChange(e));
       w.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.blur(); } });
+      w.addEventListener('input', e => { if (e.target.matches('[data-xpk="q"]') && this.exPk) { this.exPk.q = e.target.value; this.exPkPaint(); } });
       this.exPaint();
     });
   },
@@ -1223,6 +1224,28 @@ const Ord = {
     catch (e) { toast(esc(e.message), 5000); this.ex = null; }
   },
   exCur() { return this.ex && this.ex.extras.find(e => e.id === this.exSel) || null; },
+  // Choose any photos in the folder (ordered on an envelope or not) to add to a School & other order.
+  exPk: null,
+  exPkList() {
+    const P = this.exPk, q = P.q.trim().toLowerCase();
+    return S.photos.filter(p => (!q || stemOf(p.name).toLowerCase().includes(q)) && (!P.picks || getMeta(p.key).flag === 1));
+  },
+  exPickHTML() {
+    return `<div class="xpk"><div class="xpk-top"><b>Add photos from the filmstrip</b><span class="muted small">Any photo in the folder, ordered on an envelope or not. Click to choose.</span></div>
+      <div class="xpk-bar"><input data-xpk="q" placeholder="Photo # (e.g. 4412)" value="${esc(this.exPk.q)}" spellcheck="false"><button class="btn sm" data-x="pk-picks">Picks only</button><span class="xpk-n muted small"></span></div>
+      <div class="xpk-grid"></div>
+      <div class="xpk-foot"><button class="btn sm" data-x="pk-clear">Clear</button><span class="tb-spacer"></span><button class="btn" data-x="pk-cancel">Cancel</button><button class="btn primary" data-x="pk-add">Add</button></div></div>`;
+  },
+  exPkPaint() {
+    const P = this.exPk, g = $('#exWin .xpk-grid'); if (!P || !g) return;
+    const L = this.exPkList(), ordered = new Set((this.d ? this.d.orders : []).map(o => stemOf(o.edited || o.image || '').toLowerCase()).filter(Boolean));
+    g.innerHTML = L.slice(0, 600).map(p => { const st = stemOf(p.name), m = getMeta(p.key);
+      return `<button class="xpk-ph ${P.sel.has(p.id) ? 'on' : ''}" data-x="pk-photo" data-id="${p.id}" title="${esc(p.name)}${ordered.has(st.toLowerCase()) ? ' · on an envelope' : ''}"><img src="${thumbUrl(p.path, 160)}" loading="lazy" alt="" draggable="false"><span>${esc(st)}</span>${m.flag === 1 ? '<i class="pk">P</i>' : ''}${m.team ? '<i class="tm">T</i>' : ''}${ordered.has(st.toLowerCase()) ? '<i class="env">✉</i>' : ''}</button>`; }).join('')
+      || '<div class="muted" style="padding:30px">No photos match.</div>';
+    const n = $('#exWin .xpk-n'); if (n) n.textContent = `${L.length > 600 ? `first 600 of ${L.length} — type a number to narrow` : plural(L.length, 'photo')} · ${P.sel.size} chosen`;
+    const pb = $('#exWin [data-x="pk-picks"]'); if (pb) pb.classList.toggle('on', P.picks);
+    const ab = $('#exWin [data-x="pk-add"]'); if (ab) { ab.disabled = !P.sel.size; ab.textContent = P.sel.size ? `Add ${plural(P.sel.size, 'photo')}` : 'Add'; }
+  },
   exTeams() { return ((this.d && this.d.teams) || []).filter(t => !t.planned).map(t => t.name); },
   exPhotoFor(stem) { const s = String(stem || '').toLowerCase(); return s ? S.photos.find(p => stemOf(p.name).toLowerCase() === s) : null; },
   exPaint() {
@@ -1232,7 +1255,8 @@ const Ord = {
       return `<div class="ex-o ${e.id === this.exSel ? 'on' : ''}" data-x="pick" data-id="${e.id}"><span class="amt ${s.free ? 'free' : ''}">${s.free ? 'Free' : fmt$(s.sales_cents)}</span><b>${esc(e.kind || 'Other')}</b><small>${esc(e.customer || '')}${e.customer ? ' · ' : ''}${s.due_cents ? `<span class="due">owes ${fmt$(s.due_cents)}</span>` : plural(s.prints, 'print')}</small></div>`; }).join('');
     const copyOpts = X.shoots.filter(s => s.count).map(s => `<option value="${s.id}">${esc(s.name)} (${s.count})</option>`).join('');
     let detail = '<div class="ex-empty muted">Add an order on the left: the school, the park, the teachers, or anyone else.</div>';
-    if (cur) {
+    if (cur && this.exPk) detail = this.exPickHTML();
+    else if (cur) {
       const s = cur.summary, why = {};
       for (const l of cur.lines) if (l.why) (why[l.item] = why[l.item] || []).push(l);
       const sizeSel = (i, v) => `<select data-xf="size" data-i="${i}">${C.sizes.map(z => `<option ${z === v ? 'selected' : ''}>${z}</option>`).join('')}</select>`;
@@ -1271,7 +1295,7 @@ const Ord = {
           <label class="wide"><span>Contact</span><input data-xf="contact" value="${esc(cur.contact || '')}" placeholder="Name, email or phone" spellcheck="false"></label></div>
         <table class="ex-t"><thead><tr><th>Photo</th><th>Size</th><th>Product</th><th class="r">Qty</th><th class="r">Price each</th><th class="r">Total</th><th class="r">Lab cost</th><th></th></tr></thead>
           <tbody>${rows || `<tr><td colspan="8" class="muted">No items yet. Add team photos or one photo below.</td></tr>`}</tbody></table>
-        <div class="ex-add"><span class="muted">Add:</span><button class="btn sm" data-x="add" data-src="teams">+ Every team photo</button><button class="btn sm" data-x="add" data-src="team">+ One team's photo</button><button class="btn sm" data-x="add" data-src="photo">+ One photo…</button>${X.crops_checked ? '' : `<span class="muted small" style="margin-left:auto">Crops aren't checked: choose the crops folder under Lab order.</span>`}</div>
+        <div class="ex-add"><span class="muted">Add:</span><button class="btn sm" data-x="add" data-src="teams">+ Every team photo</button><button class="btn sm" data-x="add" data-src="team">+ One team's photo</button><button class="btn sm" data-x="pk-open" title="Choose any photos in the filmstrip, ordered or not">+ Photos from the filmstrip…</button><button class="btn sm" data-x="add" data-src="photo" title="Type a photo number">+ By number</button>${X.crops_checked ? '' : `<span class="muted small" style="margin-left:auto">Crops aren't checked: choose the crops folder under Lab order.</span>`}</div>
         ${banner}
         <div class="ex-pay"><span>Paid</span><input class="ex-money" data-xf="paid" value="${((cur.paid_cents || 0) / 100).toFixed(2)}" inputmode="decimal">
           ${segHTML('exPaid', pm, [['cash', 'Cash'], ['check', 'Check'], ['venmo', 'Venmo'], ...(pm === 'card' ? [['card', 'Card']] : []), ['other', 'Other']])}
@@ -1289,6 +1313,7 @@ const Ord = {
         <div class="ex-detail">${detail}</div></div>
       <div class="ex-foot">${s ? `<span><b>${esc(cur.kind || 'Order')}</b> · sales <b>${fmt$(s.sales_cents)}</b> · lab cost <b>${fmt$(s.lab_cents)}</b> · profit <b>${fmt$(s.profit_cents)}</b>${s.sales_cents ? ` (${(100 * s.profit_cents / s.sales_cents).toFixed(1)}%)` : ''}</span>` : ''}
         <span class="muted">${T.count ? `All ${plural(T.count, 'order')}: ${plural(T.prints, 'print')} · sales ${fmt$(T.sales_cents)} · lab ${fmt$(T.lab_cents)}${T.due_cents ? ` · owed ${fmt$(T.due_cents)}` : ''}` : ''}</span></div>`;
+    if (this.exPk) this.exPkPaint();
   },
   async exSave(patch) {
     const cur = this.exCur(); if (!cur) return;
@@ -1304,8 +1329,8 @@ const Ord = {
     const b = e.target.closest('[data-x],[data-seg] button'); if (!b) return;
     if (b.closest('[data-seg="exPaid"]')) { const v = b.dataset.v, cur = this.exCur(); return this.exSave({ paid_method: cur && cur.paid_method === v ? '' : v }); }
     const a = b.dataset.x, i = +b.dataset.i;
-    if (a === 'done') { closeModal(); await this.refresh(); this.render(); return; }
-    if (a === 'pick') { this.exSel = +b.dataset.id; this.exDel = false; return this.exPaint(); }
+    if (a === 'done') { this.exPk = null; closeModal(); await this.refresh(); this.render(); return; }
+    if (a === 'pick') { this.exSel = +b.dataset.id; this.exDel = false; this.exPk = null; return this.exPaint(); }
     if (a === 'new') {
       const k = b.dataset.k, size = ((this.ex.choices.kinds || {})[k] || {}).size || '5x7';
       const counts = Object.fromEntries(this.exTeams().map(t => [t, 1]));
@@ -1314,6 +1339,31 @@ const Ord = {
       catch (err) { return toast(esc(err.message), 5000); }
       await this.loadExtras(); this.exPaint();
       if (!k) { const f = $('#exWin [data-xf="kind"]'); if (f) { f.focus(); f.select(); } }
+      return;
+    }
+    if (a === 'pk-open') {
+      const sel = S.selected.size > 1 ? [...S.selected] : [];
+      this.exPk = { sel: new Set(sel), q: '', picks: false };
+      this.exPaint(); const f = $('#exWin [data-xpk="q"]'); if (f) f.focus(); return;
+    }
+    if (a === 'pk-cancel') { this.exPk = null; return this.exPaint(); }
+    if (a === 'pk-photo') { const id = +b.dataset.id, P = this.exPk; P.sel.has(id) ? P.sel.delete(id) : P.sel.add(id); return this.exPkPaint(); }
+    if (a === 'pk-picks') { this.exPk.picks = !this.exPk.picks; return this.exPkPaint(); }
+    if (a === 'pk-clear') { this.exPk.sel.clear(); return this.exPkPaint(); }
+    if (a === 'pk-add') {
+      const ids = [...this.exPk.sel]; if (!ids.length) return;
+      const items = this.exItems(), last = [...items].reverse().find(x => x.src === 'photo');
+      const base = { size: (last && last.size) || '8x10', product: (last && last.product) || 'Professional Prints', price_cents: (last && last.price_cents) || 0 };
+      const order = new Map(S.photos.map((p, i) => [p.id, i]));
+      ids.sort((x, y) => (order.get(x) ?? 0) - (order.get(y) ?? 0));
+      for (const id of ids) {
+        const p = S.byId.get(id); if (!p) continue;
+        const st = stemOf(p.name), o = this.d && this.d.orders.find(o => stemOf(o.edited || o.image || '').toLowerCase() === st.toLowerCase());
+        items.push({ ...base, src: 'photo', image: st, label: o ? [o.athlete, o.team].filter(Boolean).join(' · ') : '', qty: 1 });
+      }
+      this.exPk = null;
+      await this.exSave({ items });
+      toast(`Added ${plural(ids.length, 'photo')} — set the size and price on each`, 3000);
       return;
     }
     const items = this.exItems();

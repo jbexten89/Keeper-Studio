@@ -565,7 +565,7 @@ const Crop = {
   },
   modbar() {
     const p = this.active(); const m = p && this.manual.has(p.path);
-    $('#modbar').innerHTML = `<span class="muted small">Show</span><div class="seg crop-pick"><button data-crop="pick-all" class="${S.cropShow === 'all' ? 'on' : ''}" title="Every photo in the folder">All</button><button class="${S.cropShow === 'both' ? 'on' : ''}" data-crop="pick-both" title="Show and select every Pick (P) and team photo (T), to crop and export them">Picks + Teams</button><button class="${S.cropShow === 'picks' ? 'on' : ''}" data-crop="pick-picks" title="Show and select every Pick (P) that isn't a team photo">Picks</button><button class="${S.cropShow === 'teams' ? 'on' : ''}" data-crop="pick-teams" title="Show and select every team photo (T)">Teams</button></div>${(() => { const n = S.cropShow === 'both' || S.cropShow === 'picks' ? this.unpickedOrdered().length : 0; return n ? `<button class="unpicked-note" data-crop="show-unpicked" title="Envelopes whose photo isn't marked Pick (P), so it isn't shown or exported">${plural(n, 'ordered photo')} not marked Pick - Show</button>` : ''; })()}<div class="tb-sep"></div>
+    $('#modbar').innerHTML = `<span class="muted small">Show</span><div class="seg crop-pick"><button data-crop="pick-all" class="${S.cropShow === 'all' ? 'on' : ''}" title="Every photo in the folder">All</button><button class="${S.cropShow === 'both' ? 'on' : ''}" data-crop="pick-both" title="Show and select every Pick (P) and team photo (T), to crop and export them">Picks + Teams</button><button class="${S.cropShow === 'picks' ? 'on' : ''}" data-crop="pick-picks" title="Show and select every Pick (P) that isn't a team photo">Picks</button><button class="${S.cropShow === 'teams' ? 'on' : ''}" data-crop="pick-teams" title="Show and select every team photo (T)">Teams</button></div>${(() => { const n = S.cropShow === 'both' || S.cropShow === 'picks' ? this.unpickedOrdered().length : 0; return n ? `<button class="unpicked-note" data-crop="show-unpicked" title="Photos on an envelope or a School & other order that aren't marked Pick (P), so they aren't shown or exported">${plural(n, 'ordered photo')} not marked Pick - Show</button>` : ''; })()}<div class="tb-sep"></div>
       <button class="toggle ${this.overlay ? 'on' : ''}" data-crop="overlay" title="Show crop boxes (O)">Crop boxes</button>
       <button class="toggle ${this.compare ? 'on' : ''}" data-crop="compare" title="Original and color preset side by side (C)">Color side by side <kbd>C</kbd></button>
       <div class="tb-spacer"></div><span class="muted small">← → step through photos · A adjust framing · P / X flag · 1–5 rate</span>`;
@@ -601,6 +601,10 @@ const Crop = {
     for (const o of d.orders) {
       const pic = o.edited || o.image; if (!pic || !o.lines || !o.lines.length) continue;
       const p = Ord.photoFor(pic); if (!p) continue;
+      const m = getMeta(p.key); if (m.flag !== 1 && !m.team) out.add(p.id);
+    }
+    for (const st of d.extra_photos || []) {  // School & other prints of a photo no envelope ordered
+      const p = Ord.photoFor(st); if (!p) continue;
       const m = getMeta(p.key); if (m.flag !== 1 && !m.team) out.add(p.id);
     }
     return [...out];

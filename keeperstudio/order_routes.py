@@ -331,6 +331,9 @@ def r_list(b):
         "teams": [{"name": t["name"], "image": (photos.get(t["name"]) or {}).get("image", ""), "coach": t["coach"],
                    "planned": not t["live"], "count": sum(1 for o in rows if o["team"] == t["name"])} for t in teams],
         "coaches": sorted({o["coach"] for o in rows if o["coach"]}, key=str.lower),
+        # School & other prints of one person's photo, so Crop can flag the ones not marked Pick
+        "extra_photos": sorted({str(it.get("image") or "") for e in book.extras(sid) for it in (e.get("items") or [])
+                                if it.get("src") not in ("teams", "team") and it.get("image") and X.item_qty(it) > 0}),
         "school": _school_status(sid, photos),
         "backup": {k: v for k, v in SF.settings().items() if k in ("second", "last", "last_second_error")},
         "totals": {"orders": len(rows), "family_cents": fam_total, "extras": ex, "total_cents": total, "paid_cents": paid, "due_cents": total - paid,

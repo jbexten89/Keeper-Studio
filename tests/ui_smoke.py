@@ -143,6 +143,16 @@ def run() -> int:
         step("Orders: Shoot menu", lambda: pg.click("text=Shoot ▾"))
         step("Orders: School & other orders", lambda: pg.click(".dd-menu >> text=School & other orders…"), 1200)
         step("School & other orders: add one", lambda: pg.click("#exWin [data-x='new'][data-k='Park']"), 900)
+        step("School & other: photos from the filmstrip", lambda: pg.click("#exWin [data-x='pk-open']"), 600)
+        step("School & other: choose two photos", lambda: (pg.locator("#exWin .xpk-ph").nth(4).click(), pg.locator("#exWin .xpk-ph").nth(5).click()), 400)
+        if os.environ.get("KS_SHOTS"):
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "pick.png"))
+        step("School & other: add them", lambda: pg.click("#exWin [data-x='pk-add']"), 900)
+        STEPS.append("School & other: the chosen photos were added")
+        if pg.locator("#exWin [data-xf='image']").count() < 2:
+            errors.append("School & other: adding photos from the filmstrip didn't add them")
+        if os.environ.get("KS_SHOTS"):
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "added.png"))
         step("School & other orders: done", lambda: pg.click("#exWin [data-x='done']"), 900)
         step("Orders: Export menu", lambda: pg.click("text=Export ▾"))
         step("Orders: shoot summary", lambda: pg.click(".dd-menu >> text=Shoot summary"), 1500)
