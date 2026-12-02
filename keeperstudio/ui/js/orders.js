@@ -470,6 +470,13 @@ const Ord = {
     if (p) { const u = previewUrl(p.path, 1600); if (im.dataset.u !== u) { im.dataset.u = u; im.src = u; } im.hidden = false; none.textContent = ''; el.dataset.p = p.id; }
     else { im.hidden = true; im.removeAttribute('src'); im.dataset.u = ''; none.textContent = stem ? `${stemOf(stem)} isn't in the open folder` : (o ? 'No photo picked for this envelope' : ''); el.dataset.p = ''; }
   },
+  // Lab order: ↑ ↓ step through the prints that have a crop, showing each in the preview.
+  labStep(d) {
+    const rows = [...document.querySelectorAll('#modView .lab-it[data-labpv]')]; if (!rows.length) return;
+    const i = this.pvLab ? rows.findIndex(r => r.dataset.labpv === this.pvLab.path) : -1;
+    const r = rows[i < 0 ? (d > 0 ? 0 : rows.length - 1) : clamp(i + d, 0, rows.length - 1)];
+    this.pvShowLab(r); r.scrollIntoView({ block: 'nearest' });
+  },
   // Lab order: show the crop file a print uses.
   pvShowLab(row) {
     this.pvLab = { path: row.dataset.labpv, file: row.dataset.labt, group: row.dataset.labg, who: row.dataset.labw };
@@ -2034,8 +2041,12 @@ const Ord = {
     if (k === 'n' && !e.shiftKey) { this.newOrder(); return true; }
     if (k === 'v' && !e.shiftKey && S.photos.length) { this.pvToggle(); return true; }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && this.view === 'an') { this.stepTeam(e.key === 'ArrowDown' ? 1 : -1); return true; }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && this.view === 'lab') { this.labStep(e.key === 'ArrowDown' ? 1 : -1); return true; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (this.view !== 'orders') return false; this.move(e.key === 'ArrowDown' ? 1 : -1); return true; }
-    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && S.view.length) { step(e.key === 'ArrowRight' ? 1 : -1); this.photoClicked(S.active); return true; }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && S.view.length) {
+      if (this.view === 'lab') { this.pvLab = null; document.querySelectorAll('.lab-it.on').forEach(x => x.classList.remove('on')); }  // the preview follows the filmstrip again
+      step(e.key === 'ArrowRight' ? 1 : -1); this.photoClicked(S.active); return true;
+    }
     if (e.key === 'Delete' && this.draft) { this.del(); return true; }
     if (e.key === 'Escape' && this.multi.size > 1) { this.clearMulti(); return true; }
     if (e.key === 'Escape' && this.draft) { this.flush(); this.sel = null; this.draft = null; this.paintRows(); renderRight(); return true; }
