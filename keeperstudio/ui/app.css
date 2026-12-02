@@ -1169,3 +1169,4 @@ textarea:focus{border-color:var(--accent)}
 .ef-strip .ef-who{padding-top:6px;min-width:0}
 .ef-strip .ef-who b,.ef-strip .ef-who span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ef-strip>.tb-spacer+*{align-self:center}
+.ef-tag.short{background:#E3E7EC;color:#4A5866;display:inline-block;margin-top:3px}

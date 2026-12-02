@@ -262,13 +262,14 @@ const Ord = {
     const handed = s.handed_cents ?? s.paid_cents ?? 0;
     const pay = handed ? `Paid ${how.toLowerCase()} ${$$m(handed)}` : how;
     const tag = s.change_cents ? `Change due ${$$m(s.change_cents)}` : s.due_cents ? `Owes ${$$m(s.due_cents)}` : '';
+    const shortTag = !tag && s.short_cents ? `Accepted ${$$m(s.short_cents)} short` : '';
     const half = Math.floor(pk.length / 2);
     const line = (l, v) => `<div><b>${l}</b><i>${esc(v || '')}</i></div>`;
     let day = sh.date || ''; try { if (day) day = fmtDay(day); } catch {}
     return `<div class="ef-page"><div class="ef-logo"><img src="/ui/logo.jpg" alt="Jamie Bexten Photography"></div>
       <div class="ef-strip">${this.efTeamHTML(o)}<div class="ef-pc">${ph ? `<img class="ef-ph" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="Click to see it bigger">` : '<span class="ef-ph none"></span>'}<span>Player${stem ? ` · <b>${esc(stemOf(stem))}</b>` : ''}</span></div>
         <div class="ef-who"><b>${esc(stem || 'No photo picked')}</b><span>Envelope ${esc(o.envelope || '-')} · ${esc(o.team || 'No team')} · ${esc(sh.name || '')}</span><span class="ef-uses">${this.efTeamUses(o).length ? `Team photo used for: ${esc(this.efTeamUses(o).join(', '))}` : '&nbsp;'}</span></div><span class="tb-spacer"></span>
-        <div class="ef-tot">Total <b>${$$m(s.total_cents)}</b><br>${esc(pay)}${tag ? ` · <span class="ef-tag">${tag}</span>` : ''}</div></div>
+        <div class="ef-tot">Total <b>${$$m(s.short_cents ? s.list_total_cents : s.total_cents)}</b><br>${esc(pay)}${tag ? ` · <span class="ef-tag">${tag}</span>` : ''}${shortTag ? `<br><span class="ef-tag short" title="You let this envelope go short; it isn't owed">${shortTag}</span>` : ''}</div></div>
       <div class="ef-head">PAYMENT DUE DAY OF SHOOT. CASH/CHECKS ACCEPTABLE. PLEASE PLACE AN <b>X</b> OR <b>QTY</b> BY CHOICE.<br>CHECKS PAYABLE TO: <b>Jamie Bexten Photography</b></div>
       <div class="ef-pk"><div>${pk.slice(0, half).map(pkHTML).join('')}</div><div>${pk.slice(half).map(pkHTML).join('')}</div></div>
       <div class="ef-mm">Memory Mate: (Team 5x7 &amp; Individual 5x7)</div>

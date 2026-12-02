@@ -705,11 +705,18 @@ def envelopes_pdf(shoot: dict, orders: list[dict], catalog, find_photo, path: Pa
         c.setFillColor(INK); c.setFont("Helvetica-Bold", 15); c.drawString(px, y - 24, stem or "No photo picked")
         c.setFont("Helvetica", 9.5)
         c.drawString(px, y - 41, " · ".join(x for x in [f"Envelope {o.get('envelope') or '-'}", o.get("team") or "", shoot_title(shoot)] if x))
-        c.setFont("Helvetica", 9.5); c.drawRightString(W - M, y - 24, f"Total {_money(s['total_cents'])}")
+        c.setFont("Helvetica", 9.5); c.drawRightString(W - M, y - 24, f"Total {_money(s.get('list_total_cents') if s.get('short_cents') else s['total_cents'])}")
         how = paid_label(o, s)
         pay = f"Paid {how.lower()} {_money(s.get('handed_cents', s['paid_cents']))}" if s.get("handed_cents") or s["paid_cents"] else how
         tag = f"Change due {_money(s['change_cents'])}" if s.get("change_cents") else f"Owes {_money(s['due_cents'])}" if s["due_cents"] else ""
-        if tag:
+        short = f"Accepted {_money(s['short_cents'])} short" if not tag and s.get("short_cents") else ""
+        if short:  # let go short: not owed, but the envelope says so
+            c.drawRightString(W - M, y - 41, pay)
+            tw = c.stringWidth(short, "Helvetica-Bold", 8.5) + 12
+            c.setFillColor(colors.HexColor("#E3E7EC")); c.roundRect(W - M - tw, y - 59, tw, 13, 3, fill=1, stroke=0)
+            c.setFillColor(colors.HexColor("#4A5866")); c.setFont("Helvetica-Bold", 8.5); c.drawRightString(W - M - 6, y - 55, short)
+            c.setFillColor(INK); c.setFont("Helvetica", 9.5)
+        elif tag:
             tw = c.stringWidth(tag, "Helvetica-Bold", 9.5) + 12
             c.setFillColor(AMBER); c.roundRect(W - M - tw, y - 45, tw, 14, 3, fill=1, stroke=0)
             c.setFillColor(colors.HexColor("#1A1208")); c.setFont("Helvetica-Bold", 9.5); c.drawRightString(W - M - 6, y - 41, tag)
