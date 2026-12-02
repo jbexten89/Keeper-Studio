@@ -1211,3 +1211,23 @@ textarea:focus{border-color:var(--accent)}
 .lab-it.csv.done .csv-ck{background:var(--ok,#3CC79A);border-color:var(--ok,#3CC79A);color:#07080A}
 .lab-it.csv.done{opacity:.55}
 .lab-it.csv.done.on{opacity:1}
+
+/* Lab order, tidied: one-line totals and status, fold-up Meridian card, crops + counts on one row */
+.mer-fold{background:none;border:0;color:var(--muted);cursor:pointer;padding:0 2px;font-size:12px;width:16px}
+.mer-head b[data-ord=mer-fold]{cursor:pointer}
+.mer.folded{padding:9px 14px}.mer.folded .mer-head{margin:0;align-items:center}
+.mer-mini{font-size:13px;color:var(--muted)}.mer-mini b.ok{color:#3CC77F;font-weight:600}.mer-mini b.bad{color:var(--amber);font-weight:600}.mer-mini span{color:var(--text)}
+.mer-total{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:10px 0 0;padding:8px 12px;font-variant-numeric:tabular-nums}
+.mer-total .mt-l{font-size:14px}.mer-total .mt-l i{font-style:normal;color:var(--muted);font-size:12px;margin-left:2px}
+.mer-total .mt-l.disc{color:#46C77F}.mer-total .mt-l.tot{font-size:15px;font-weight:600}.mer-total .mt-l.dim{color:var(--muted)}
+.mer-total .mt-op{color:var(--muted)}
+.mer-res{margin:8px 0 0;padding:8px 12px}.mer-res .mer-top{margin:0}
+.lab-ctrl{flex-wrap:wrap;gap:8px 16px;margin:0 0 12px}
+.lab-ctrl .pathrow{flex:1 1 420px}
+.lab-ctrl .lab-sum{margin:0;gap:16px;align-items:baseline;flex-wrap:wrap}
+.lab-sum b{font-size:16px}
+.lab-sum .all-ok{color:#3CC77F;font-weight:600}.lab-sum .miss b{color:var(--amber)}
+.lab-sum .mates b{color:var(--accent,#2F9BFF)}
+.lab-list-h{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
+.csv-list header.csv-top .csv-seg{margin-right:4px}
+.other-send{margin:18px 0 0}

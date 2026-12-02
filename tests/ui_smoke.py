@@ -146,7 +146,7 @@ def run() -> int:
         step("Orders: all teams", lambda: pg.click("#left [data-oteam='all']"))
         step("Orders: lab order", lambda: pg.click("[data-seg='ordView'] [data-v='lab']"), 1200)
         STEPS.append("Lab order: Memory Mates to assemble")
-        if pg.locator(".lab-mates").count() != 1 or "Memory Mate" not in pg.inner_text(".lab-mates"):
+        if pg.locator(".lab-sum .mates").count() != 1 or "Memory Mate" not in pg.inner_text(".lab-sum .mates"):
             errors.append("Lab order: the Memory Mates to assemble line is missing")
         if os.environ.get("KS_SHOTS"):
             pg.set_viewport_size({"width": 1806, "height": 940}); pg.wait_for_timeout(400)
@@ -162,9 +162,14 @@ def run() -> int:
             errors.append("CSV order: expected 6 rows with 2 ticked")
         if os.environ.get("KS_SHOTS"):
             pg.set_viewport_size({"width": 1806, "height": 940}); pg.wait_for_timeout(500)
-            pg.evaluate("() => { document.querySelector('#modView .csv-switch').scrollIntoView({block:'start'}); const p = prefs.ordPv; if (p) { p.x = 1180; p.y = 330; p.w = 300; p.h = 380; Ord.pvPaint(); } }")
+            pg.evaluate("() => { document.querySelector('#modView .csv-top').scrollIntoView({block:'start'}); const p = prefs.ordPv; if (p) { p.x = 1180; p.y = 330; p.w = 300; p.h = 380; Ord.pvPaint(); } }")
             pg.wait_for_timeout(500)
             pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "csv.png"))
+            pg.evaluate("() => { prefs.ordPv.open = false; Ord.modbar(); Ord.pvPaint(); document.querySelector('#modView .ord-scroll').scrollTop = 0; }"); pg.wait_for_timeout(400)
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "top.png"))
+            pg.click("#modView [data-ord='mer-fold'].mer-fold"); pg.wait_for_timeout(500)
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "fold.png"))
+            pg.click("#modView [data-ord='mer-fold'].mer-fold"); pg.wait_for_timeout(400)
             pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
         STEPS.append("Meridian folder window: one folder browser per click")
         n = pg.evaluate("""async () => {
