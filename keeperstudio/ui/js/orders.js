@@ -238,7 +238,7 @@ const Ord = {
   },
   // The team's group photo, left of the player's: outlined when this envelope prints it.
   efTeamHTML(o) {
-    if (!o.team) return '';
+    if (!o.team) return '<div class="ef-pc"></div>';  // keeps the player photo and text in the same spot
     const t = (this.d && this.d.teams || []).find(x => x.name === o.team), stem = (t && t.image) || '', ph = stem ? this.photoFor(stem) : null;
     const need = this.efTeamUses(o).length > 0;
     if (ph) return `<div class="ef-pc"><img class="ef-ph team ${need ? 'need' : 'ref'}" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="${esc(o.team)} team photo — click to see it bigger"><span>Team · <b>${esc(stemOf(stem))}</b></span></div>`;
@@ -267,7 +267,7 @@ const Ord = {
     let day = sh.date || ''; try { if (day) day = fmtDay(day); } catch {}
     return `<div class="ef-page"><div class="ef-logo"><img src="/ui/logo.jpg" alt="Jamie Bexten Photography"></div>
       <div class="ef-strip">${this.efTeamHTML(o)}<div class="ef-pc">${ph ? `<img class="ef-ph" src="${thumbUrl(ph.path, 400)}" data-efphoto="${ph.id}" title="Click to see it bigger">` : '<span class="ef-ph none"></span>'}<span>Player${stem ? ` · <b>${esc(stemOf(stem))}</b>` : ''}</span></div>
-        <div class="ef-who"><b>${esc(stem || 'No photo picked')}</b><span>Envelope ${esc(o.envelope || '-')} · ${esc(o.team || 'No team')} · ${esc(sh.name || '')}</span>${this.efTeamUses(o).length ? `<span class="ef-uses">Team photo used for: ${esc(this.efTeamUses(o).join(', '))}</span>` : ''}</div><span class="tb-spacer"></span>
+        <div class="ef-who"><b>${esc(stem || 'No photo picked')}</b><span>Envelope ${esc(o.envelope || '-')} · ${esc(o.team || 'No team')} · ${esc(sh.name || '')}</span><span class="ef-uses">${this.efTeamUses(o).length ? `Team photo used for: ${esc(this.efTeamUses(o).join(', '))}` : '&nbsp;'}</span></div><span class="tb-spacer"></span>
         <div class="ef-tot">Total <b>${$$m(s.total_cents)}</b><br>${esc(pay)}${tag ? ` · <span class="ef-tag">${tag}</span>` : ''}</div></div>
       <div class="ef-head">PAYMENT DUE DAY OF SHOOT. CASH/CHECKS ACCEPTABLE. PLEASE PLACE AN <b>X</b> OR <b>QTY</b> BY CHOICE.<br>CHECKS PAYABLE TO: <b>Jamie Bexten Photography</b></div>
       <div class="ef-pk"><div>${pk.slice(0, half).map(pkHTML).join('')}</div><div>${pk.slice(half).map(pkHTML).join('')}</div></div>
