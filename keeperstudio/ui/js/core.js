@@ -1569,7 +1569,10 @@ async function runExport(o, card, dest) {
 
 /* ================= Modal, toast, help ================= */
 function openModal(html, onMount) {
-  const m = $('#modal'); const card = $('.modal-card', m);
+  // A fresh card each time: listeners a window adds to its card go with it, instead of piling up and
+  // firing again in every later window (one click opening the folder browser once per earlier build).
+  const m = $('#modal'), old = $('.modal-card', m), card = document.createElement('div');
+  old.replaceWith(card);
   card.className = 'modal-card'; card.innerHTML = html; m.classList.remove('hidden');  // each window starts plain: no size class left over from the last one
   $$('[data-close]', card).forEach(b => b.addEventListener('click', () => { if (b.hasAttribute('data-close')) closeModal(); }));
   onMount && onMount(card);

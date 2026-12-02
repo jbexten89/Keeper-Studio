@@ -68,7 +68,7 @@ def fake_meridian_order() -> Path:
     """A built Meridian order folder: crops in size folders and the CSV, as Build Meridian order makes."""
     from PIL import Image, ImageDraw
     d = Path(tempfile.mkdtemp(prefix="ks-mer-"))
-    rows = [("8x10", "R1680A", "01-JV_E001_IMG_5370_8x10.jpg", 2, "Envelope 1 · Kid 1", (200, 250)),
+    rows = [("8x10", "R1680A", "05-8thGradeGirlsBasketball_E032_IMG_5370_8x10.jpg", 2, "Envelope 1 · Kid 1", (200, 250)),
             ("8x10", "R1680A", "02-JV_E002_IMG_5371_8x10.jpg", 1, "Envelope 2 · Kid 2", (200, 250)),
             ("8x10", "R1680A", "03-School_IMG_5375_10x8.jpg", 1, "School: Smoke School (Varsity team)", (250, 200)),
             ("5x7", "RA1657", "01-JV_E001_IMG_5370_5x7.jpg", 1, "Envelope 1 · Kid 1", (200, 280)),
@@ -166,6 +166,15 @@ def run() -> int:
             pg.wait_for_timeout(500)
             pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "csv.png"))
             pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
+        STEPS.append("Meridian folder window: one folder browser per click")
+        n = pg.evaluate("""async () => {
+            const real = window.pickPath; let count = 0; window.pickPath = async () => { count++; return null; };
+            const s = Ord.shoot();
+            for (let i = 0; i < 3; i++) { const p = Ord.merWhere(s); await new Promise(r => setTimeout(r, 50)); document.querySelector('.modal-card [data-close]').click(); await p; }
+            const p = Ord.merWhere(s); await new Promise(r => setTimeout(r, 50)); document.querySelector('.modal-card [data-mw="pick"]').click(); await p;
+            await new Promise(r => setTimeout(r, 50)); window.pickPath = real; return count; }""")
+        if n != 1:
+            errors.append(f"Meridian folder window: Choose another place opened the folder browser {n} times")
         step("CSV order: back to by size", lambda: pg.click("#modView [data-ord='csv-off']"), 600)
         step("Check order", lambda: pg.evaluate("() => Ord.openCheck()"), 900)
         step("Check order: Done", lambda: pg.click(".ck-card [data-close]"), 500)
