@@ -193,8 +193,9 @@ def r_recent_forget(b):
 
 def r_open_url(b):
     url = str(b.get("url") or "")
-    if not url.startswith("https://github.com/jbexten89/Keeper-Studio"):
-        raise ValueError("only the Keeper Studio releases page can be opened")
+    from .meridian.kit import PAGE as MERIDIAN
+    if not (url.startswith("https://github.com/jbexten89/Keeper-Studio") or url == MERIDIAN):
+        raise ValueError("only the Keeper Studio releases page or Meridian's bulk-order page can be opened")
     import webbrowser
     webbrowser.open(url)
     return {"ok": True}
