@@ -314,7 +314,9 @@ def r_crop_settings(b):
 
 def r_crop_plan(b):
     settings = engine.with_style(engine.merged_settings(catalog.get("settings", "crop")), catalog.get("styles", b["path"]))
-    return engine.plan_cached(b["path"], settings, b.get("manual"), int(b.get("seq") or 0), bool(b.get("focus")))
+    r = engine.plan_cached(b["path"], settings, b.get("manual"), int(b.get("seq") or 0), bool(b.get("focus")))
+    r.pop("_cached", None)
+    return r
 
 
 def r_retouch_info(b):
@@ -352,7 +354,10 @@ def r_crop_known(b):
 
 def r_crop_analyze(b):
     settings = engine.merged_settings(catalog.get("settings", "crop"))
-    return {"job": engine.start_analyze(b["paths"], settings, b.get("manual") or {}, dict(catalog.entries("styles"))).id}
+    w = b.get("workers")
+    return {"job": engine.start_analyze(b["paths"], settings, b.get("manual") or {}, dict(catalog.entries("styles")),
+                                        workers=int(w) if str(w or "").isdigit() else None, fresh=bool(b.get("fresh"))).id,
+            "workers": engine.frame_workers()}
 
 
 def r_crop_export(b):

@@ -2183,6 +2183,7 @@ function bindModuleEvents() {
       const a = c.dataset.crop;
       if (a === 'export') Crop.exportPrints(); else if (a === 'analyze') Crop.analyze(); else if (a === 'recheck') Crop.analyze(Crop.restyled ? Crop.restyled.paths.filter(k => !Crop.status.has(k)) : null); else if (a === 'recheck-x') { Crop.restyled = null; renderRight(); } else if (a === 'pick-all' || a === 'pick-both' || a === 'pick-picks' || a === 'pick-teams') Crop.selectPicksTeam(a.slice(5)); else if (a === 'show-unpicked') Crop.showUnpicked();
       else if (a === 'compare') Crop.toggleCompare(); else if (a === 'clear-styles') Crop.clearStyles();
+      else if (a === 'frame-one') { prefs.frameOne = !prefs.frameOne; prefs.frameFresh = true; savePrefs(); renderLeft(); toast(prefs.frameOne ? 'Press Check again: it re-checks one photo at a time, to compare the speed' : 'Back to several at once · press Check again to time it', 3500); }
       else if (a === 'adjust') Crop.startAdjust(); else if (a === 'square') Crop.startSquare(); else if (a === 'reset') Crop.resetManual();
       else if (a === 'adj-apply') Crop.applyAdjust(); else if (a === 'adj-cancel') Crop.cancelAdjust();
       else if (a === 'overlay') { Crop.overlay = !Crop.overlay; Crop.render(); Crop.modbar(); }

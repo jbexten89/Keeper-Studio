@@ -422,6 +422,11 @@ const Crop = {
     for (const p of list) c[(this.status.get(p.path) || {}).status || 'unchecked']++;
     return c;
   },
+  // Several photos at once vs one at a time, from the last run of each.
+  speedNote() {
+    const T = prefs.frameTimes || {}, a = T.many, b = T.one;
+    return a && b && a.per > 0 ? ` · <span style="color:#2F9BFF">${(b.per / a.per).toFixed(1)}× faster than one at a time</span>` : '';
+  },
   // One place that always says whether framing is running: nothing running / running / done.
   // Framing for many photos only ever starts from a button.
   cardHTML(list) {
@@ -429,7 +434,7 @@ const Crop = {
     if (js) {
       const f = js.total ? js.done / js.total : 0, verb = this.jobKind === 'analyze' ? 'Checking framing…' : 'Exporting prints…';
       return `<div class="fs-card run"><div class="fs-t"><span class="fs-dot"></span>${verb}</div><div class="fs-bar ${!js.done ? 'busy' : ''}"><i style="width:${(f * 100).toFixed(1)}%"></i></div>
-        <div class="fs-s">${js.total ? `<b>${js.done} of ${js.total}</b>` : ''}${js.eta ? ` · about ${fmtDur(js.eta)} left` : !js.done ? ` · ${esc(js.message || 'starting…')}` : ''}</div>
+        <div class="fs-s">${js.total ? `<b>${js.done} of ${js.total}</b>` : ''}${js.eta ? ` · about ${fmtDur(js.eta)} left` : !js.done ? ` · ${esc(js.message || 'starting…')}` : ''}${js.workers > 1 ? ` · ${js.workers} at a time` : ''}</div>
         <div class="fs-btns"><button class="btn sm" data-cancel-job="${js.id}">Stop</button></div></div>`;
     }
     const checked = list.filter(p => this.status.has(p.path)).length, review = this.counts(list).review;
@@ -437,7 +442,9 @@ const Crop = {
     if (list.length && checked === list.length && L) {
       return `<div class="fs-card done"><div class="fs-t"><span class="fs-dot"></span>${L.stopped ? 'Framing check stopped' : 'Framing checked'}</div>
         <div class="fs-s"><b>${list.length}</b> checked${L.secs >= 1 ? ` in ${fmtDur(L.secs)}` : ''}${review ? ` · <span class="am">${review} need review</span>` : ' · none need review'}</div>
-        <div class="fs-btns">${review ? `<button class="btn sm amber" data-cropfilter="review">Show the ${review}</button>` : ''}<button class="btn sm" data-crop="analyze">Check again</button></div></div>`;
+        ${L.per ? `<div class="fs-s muted">${L.per < 10 ? L.per.toFixed(2) : Math.round(L.per)} s a photo · ${L.workers > 1 ? `${L.workers} at a time` : 'one at a time'}${this.speedNote()}</div>` : ''}
+        <div class="fs-btns">${review ? `<button class="btn sm amber" data-cropfilter="review">Show the ${review}</button>` : ''}<button class="btn sm" data-crop="analyze">Check again</button></div>
+        <div class="fs-s"><button class="linkish" data-crop="frame-one" title="Time a check one photo at a time to compare with several at once">${prefs.frameOne ? 'One at a time is on (for timing) · turn off' : 'Compare with one at a time'}</button></div></div>`;
     }
     return `<div class="fs-card"><div class="fs-t"><span class="fs-dot"></span>Framing: nothing running</div>
       <div class="fs-s"><b>${list.length}</b> ${list.length === 1 ? 'photo' : 'photos'} to crop · <b>${checked}</b> checked${review ? ` · <span class="am">${review} need review</span>` : ''}</div>
@@ -614,7 +621,7 @@ const Crop = {
     const list = only ? only.map(k => S.byPath.get(k)).filter(Boolean) : scopeList(this.scope); if (!list.length || this.job) return;
     const t0 = Date.now(); if (only) this.restyled = null;
     const manual = {}; list.forEach(p => { if (this.manual.has(p.path)) manual[p.path] = this.manual.get(p.path); });
-    let id; try { id = (await api('/api/crop/analyze', { paths: list.map(p => p.path), manual })).job; } catch (e) { return toast(esc(e.message)); }
+    let id; try { id = (await api('/api/crop/analyze', { paths: list.map(p => p.path), manual, workers: prefs.frameOne ? 1 : null, fresh: !!prefs.frameFresh })).job; if (prefs.frameFresh) { prefs.frameFresh = false; savePrefs(); } } catch (e) { return toast(esc(e.message)); }
     this.job = id; this.jobKind = 'analyze'; this.jobState = { id, total: list.length, done: 0, busy: true, message: 'Loading face detector…' };
     renderLeft();
     const batch = [];
@@ -627,7 +634,10 @@ const Crop = {
     this.job = null; this.jobState = null; renderAll();
     if (fin.error) return toast('Framing check failed: ' + esc(fin.error));
     const c = this.counts(list);
-    this.lastCheck = { n: list.length, secs: (Date.now() - t0) / 1000, review: c.review, stopped: !!(fin.result && fin.result.cancelled) }; renderLeft();
+    const R = fin.result || {};
+    this.lastCheck = { n: list.length, secs: (Date.now() - t0) / 1000, review: c.review, stopped: !!R.cancelled, workers: R.workers, per: R.per_photo };
+    if (R.per_photo && R.photos >= 4) { prefs.frameTimes = { ...(prefs.frameTimes || {}), [R.workers > 1 ? 'many' : 'one']: { per: R.per_photo, n: R.photos, w: R.workers, at: Date.now() } }; savePrefs(); }
+    renderLeft();
     toast(`Checked ${plural(list.length, 'photo')} · ${c.review} need review`, 3500);
   },
   async exportPrints() {

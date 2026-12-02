@@ -92,24 +92,22 @@ _install_rotation_hook()
 # so when more than one face is found, the pose model (asked for up to a few
 # people) decides: faces with nobody's head at them are dropped. If the pose
 # model finds no one at all, nothing is dropped and the engine decides as before.
-_body_pose = None
-_body_lock = threading.Lock()
+_body = threading.local()  # one multi-person pose model per thread
 
 
 def _body_heads(rgb) -> list[tuple[float, float]] | None:
-    global _body_pose
     import mediapipe as mp
     import numpy as np
-    with _body_lock:
-        if _body_pose is None:
-            cfg = config()
-            if not cfg.pose_model_path:
-                return None
-            from mediapipe.tasks.python import BaseOptions, vision
-            _body_pose = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
-                base_options=BaseOptions(model_asset_path=str(Path(cfg.pose_model_path).expanduser())),
-                running_mode=vision.RunningMode.IMAGE, num_poses=6))
-        res = _body_pose.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    if getattr(_body, "pose", None) is None:
+        cfg = config()
+        if not cfg.pose_model_path:
+            return None
+        from mediapipe.tasks.python import BaseOptions, vision
+        _body.pose = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(Path(cfg.pose_model_path).expanduser())),
+            running_mode=vision.RunningMode.IMAGE, num_poses=6))
+        _open_models.append(_body.pose)
+    res = _body.pose.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
     h, w = rgb.shape[:2]
     heads = []
     for lm in res.pose_landmarks or []:
@@ -393,50 +391,75 @@ def write_tunables(values: dict, remember: bool = True, path=None) -> None:
 
 # ------------------------------------------------------------- resources ----
 
-class _Resources:
-    """Models kept loaded between previews (loading them takes seconds)."""
+_shared_luts: dict = {}
+_shared_luts_lock = threading.Lock()
+_open_models: list = []  # every worker's models, closed cleanly when the app quits
 
-    _lock = threading.Lock()
-    _key = None
-    detector = None
-    pose = None
-    segmenter = None
-    luts: dict = {}
 
-    @classmethod
-    def reset(cls):
-        with cls._lock:
-            for m in (cls.detector, cls.pose, cls.segmenter):
-                try:
-                    m and m.close()
-                except Exception:
-                    pass
-            cls.detector = cls.pose = cls.segmenter = None
-            cls.luts = {}
-            cls._key = None
+def _close_all_models():
+    for m in list(_open_models):
+        try:
+            m.close()
+        except Exception:
+            pass
+    _open_models.clear()
 
-    @classmethod
-    def ensure(cls, cfg, need_pose: bool, need_seg: bool):
-        key = os.stat(paths.config_path()).st_mtime
-        if cls._key != key:
-            cls.reset()
-            cls._key = key
-        if cls.detector is None:
-            cls.detector = detectors.build(cfg.detector["name"], cfg.detector)
-        if need_pose and cls.pose is None and cfg.pose_model_path:
+
+import atexit as _atexit
+_atexit.register(_close_all_models)
+
+
+class _ResourcesT(threading.local):
+    """Models kept loaded between previews (loading them takes seconds). One set per
+    thread, so several photos can be checked at once, each worker with its own models."""
+
+    def __init__(self):
+        self._key = None
+        self.detector = None
+        self.pose = None
+        self.segmenter = None
+
+    def reset(self):
+        for m in (self.detector, self.pose, self.segmenter):
+            try:
+                m and m.close()
+            except Exception:
+                pass
+            if m in _open_models:
+                _open_models.remove(m)
+        self.detector = self.pose = self.segmenter = None
+        self._key = None
+        with _shared_luts_lock:
+            _shared_luts.clear()
+
+    def ensure(self, cfg, need_pose: bool, need_seg: bool):
+        key = os.stat(paths.config_path()).st_mtime  # settings changed: this thread reloads
+        if self._key != key:
+            self.reset()
+            self._key = key
+        if self.detector is None:
+            self.detector = detectors.build(cfg.detector["name"], cfg.detector)
+            _open_models.append(self.detector)
+        if need_pose and self.pose is None and cfg.pose_model_path:
             from photocropper.pose import PoseDetector
-            cls.pose = PoseDetector(cfg.pose_model_path)
-        if need_seg and cls.segmenter is None and cfg.segment_model_path:
+            self.pose = PoseDetector(cfg.pose_model_path)
+            _open_models.append(self.pose)
+        if need_seg and self.segmenter is None and cfg.segment_model_path:
             from photocropper.segment import PersonSegmenter
-            cls.segmenter = PersonSegmenter(cfg.segment_model_path)
+            self.segmenter = PersonSegmenter(cfg.segment_model_path)
+            _open_models.append(self.segmenter)
 
-    @classmethod
-    def lut(cls, path: str | None):
+    def lut(self, path: str | None):
+        """Colour presets are read-only, so all threads share one copy."""
         if not path:
             return None
-        if path not in cls.luts:
-            cls.luts[path] = enhance.load_lut(Path(path))
-        return cls.luts[path]
+        with _shared_luts_lock:
+            if path not in _shared_luts:
+                _shared_luts[path] = enhance.load_lut(Path(path))
+            return _shared_luts[path]
+
+
+_Resources = _ResourcesT()
 
 
 def _lut_for(cfg, settings):
@@ -645,9 +668,8 @@ def _three_quarter(path, detector, config, out_dir, lut, enhance_when, style):
     faces = detector.detect(rgb)
     if len(faces) != 1:
         return None  # the engine explains no face / several faces
-    with _engine_lock:
-        _Resources.ensure(config, True, False)
-        legs = _leg_points(rgb)
+    _Resources.ensure(config, True, False)  # this thread's own models
+    legs = _leg_points(rgb)
     head = faces[0].chin[1] - estimate_crown(faces[0], config.eye_to_chin_multiplier)[1]
     if legs == "seated" or (legs is not None and legs[1] - legs[0] < 0.6 * head):
         return pipeline.ImageResult(
@@ -816,7 +838,7 @@ def plans_known(items: list[tuple[str, dict, dict | None]]) -> dict:
     return out
 
 
-def plan_cached(path: str, settings: dict, manual: dict | None = None, seq: int = 0, focus: bool = False) -> dict:
+def plan_cached(path: str, settings: dict, manual: dict | None = None, seq: int = 0, focus: bool = False, fresh: bool = False) -> dict:
     """plan(), remembered; and stale requests skipped while the user steps fast.
 
     The window numbers its requests. A newer request for the photo on screen
@@ -825,18 +847,21 @@ def plan_cached(path: str, settings: dict, manual: dict | None = None, seq: int 
     """
     global _latest_focus
     key = _plan_key(path, settings, manual)
-    if key and plan_store is not None:
+    if key and plan_store is not None and not fresh:
         hit = plan_store.get("plans", key)
         if hit:
-            return for_sizes(hit, settings)
+            return {**for_sizes(hit, settings), "_cached": True}
     if seq:
         with _focus_lock:
             if focus and seq > _latest_focus:
                 _latest_focus = seq
-    with _engine_lock:
-        if seq and seq < _latest_focus and not (focus and seq == _latest_focus):
-            return {"path": path, "stale": True}
+    if threading.current_thread().name.startswith("frame"):  # a batch worker: its own models, side by side
         result = plan(path, _all_sizes(settings), manual)
+    else:  # the photo on screen: one at a time on the preview thread, whose models stay loaded
+        with _engine_lock:
+            if seq and seq < _latest_focus and not (focus and seq == _latest_focus):
+                return {"path": path, "stale": True}
+            result = _preview_pool().submit(plan, path, _all_sizes(settings), manual).result()
     if key and plan_store is not None:
         try:
             plan_store.put("plans", key, result)
@@ -871,7 +896,7 @@ def plan(path: str, settings: dict, manual: dict | None = None) -> dict:
         boxes[ratio_name] = [l, t, r - l, b - t]
         return Path(ratio_name)
 
-    with _engine_lock:
+    if True:  # each thread has its own models (see _ResourcesT), so photos can be framed side by side
         _Resources.ensure(cfg, balance, cfg.landscape_enabled)
         lut = _lut_for(cfg, settings)
         pipeline._writer_hook.fn = hook
@@ -958,20 +983,79 @@ def default_output(paths_: list[str]) -> str:
     return str(first.parent / f"{first.name}_out")
 
 
-def start_analyze(photo_paths: list[str], settings: dict, manual: dict, styles: dict | None = None) -> jobs.Job:
+_preview = {"pool": None}
+_frame_pool_lock = threading.Lock()
+
+
+def _preview_pool():
+    from concurrent.futures import ThreadPoolExecutor
+    with _frame_pool_lock:
+        if _preview["pool"] is None:
+            _preview["pool"] = ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview")
+        return _preview["pool"]
+
+
+def frame_workers() -> int:
+    """How many photos to frame at once: about one per three cores, 2 to 8."""
+    return max(2, min(8, (os.cpu_count() or 4) // 3))
+
+
+_frame_pool = {"pool": None, "n": 0}
+
+
+def _pool(n: int):
+    """A pool kept between runs, so each worker's models stay loaded."""
+    from concurrent.futures import ThreadPoolExecutor
+    with _frame_pool_lock:
+        if _frame_pool["pool"] is None or _frame_pool["n"] != n:
+            if _frame_pool["pool"] is not None:
+                _frame_pool["pool"].shutdown(wait=False)
+            _frame_pool.update(pool=ThreadPoolExecutor(max_workers=n, thread_name_prefix="frame"), n=n)
+        return _frame_pool["pool"]
+
+
+def start_analyze(photo_paths: list[str], settings: dict, manual: dict, styles: dict | None = None, workers: int | None = None, fresh: bool = False) -> jobs.Job:
     styles = styles or {}
+    n = max(1, min(16, int(workers or frame_workers())))
+
+    def one(p):
+        try:
+            r = plan_cached(p, with_style(settings, styles.get(p)), manual.get(p), fresh=fresh)
+            cached = r.pop("_cached", False)
+            return {"path": p, "status": r["status"], "label": r["label"], "reason": r["reason"], "plan": r, "_cached": cached}
+        except Exception as exc:
+            return {"path": p, "status": "review", "label": "error", "reason": f"{type(exc).__name__}: {exc}"}
+
     def work(job):
-        for i, p in enumerate(photo_paths, 1):
-            if job.cancelled:
-                break
-            job.update(current=Path(p).name)
-            try:
-                r = plan_cached(p, with_style(settings, styles.get(p)), manual.get(p))
-                job.add_item({"path": p, "status": r["status"], "label": r["label"], "reason": r["reason"], "plan": r})
-            except Exception as exc:
-                job.add_item({"path": p, "status": "review", "label": "error", "reason": f"{type(exc).__name__}: {exc}"})
-            job.update(done=i)
-        return {"cancelled": job.cancelled}
+        import concurrent.futures as cf
+        t0 = time.perf_counter()
+        job.update(workers=n)
+        pool = _pool(n)
+        pending = {}
+        it = iter(photo_paths)
+        done = cached = 0
+        def feed():
+            while len(pending) < n * 2 and not job.cancelled:
+                p = next(it, None)
+                if p is None:
+                    return
+                pending[pool.submit(one, p)] = p
+        feed()
+        while pending:
+            fin, _ = cf.wait(list(pending), return_when=cf.FIRST_COMPLETED)
+            for f in fin:
+                p = pending.pop(f)
+                job.update(current=Path(p).name)
+                item = f.result()
+                cached += 1 if item.pop("_cached", False) else 0
+                job.add_item(item)
+                done += 1
+                job.update(done=done)
+            feed()
+        secs = time.perf_counter() - t0
+        checked = done - cached  # photos already checked come from memory, so they don't count for speed
+        return {"cancelled": job.cancelled, "seconds": round(secs, 2), "workers": n, "cached": cached,
+                "per_photo": round(secs / checked, 2) if checked >= max(1, done // 2) else None, "photos": checked}
     return jobs.start("analyze", work, total=len(photo_paths))
 
 
