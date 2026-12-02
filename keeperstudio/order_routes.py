@@ -534,7 +534,36 @@ def r_kit_apply(b):
     kit.apply(d)
     M.reload()
     _kit_pending.clear()
-    return kit.status()
+    return {**kit.status(), "fixes_removed": M.prune_fixes()}
+
+
+def r_price_fixes(b):
+    """Price corrections on top of Meridian's kit: read, or save a new list ({code: add})."""
+    if "fixes" in b:
+        cur, out = M.fixes(), {}
+        for code, add in (b.get("fixes") or {}).items():
+            code = str(code).strip()
+            try:
+                add = round(float(add), 2)
+            except (TypeError, ValueError):
+                raise ValueError(f"Type the correction for {code} as an amount, like 0.20 or -0.15.") from None
+            if not code or not add:
+                continue
+            listed = M.listed_price(code)  # the kit's own price, which the correction is tied to
+            if not listed:
+                raise ValueError(f"Meridian's kit has no product {code}.")
+            out[code] = {"add": add, "was": listed, "note": (cur.get(code) or {}).get("note", "")}
+        M.save_fixes(out)
+    rows = []
+    for code, x in M.fixes().items():
+        p = M.products().get(code) or {}
+        rows.append({"code": code, "name": p.get("product_name", ""), "add": x["add"], "was": x["was"],
+                     "active": bool(p.get("_fix")), "now": p.get("base_price_usd", "")})
+    out = {"fixes": rows}
+    if b.get("products"):
+        out["products"] = [{"code": c, "name": p.get("product_name", ""), "price": p.get("_listed") or p.get("base_price_usd", "")}
+                           for c, p in sorted(M.products().items())]
+    return out
 
 
 def r_shipping(b):
@@ -1037,7 +1066,7 @@ ROUTES = {
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,
     "/api/orders/backup-restore": r_backup_restore, "/api/orders/folder-link": r_folder_link,
     "/api/orders/folder-status": r_folder_status, "/api/orders/folder-import": r_folder_import,
-    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/same-kid": r_same_kid, "/api/orders/shoot-reprice": r_shoot_reprice, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report, "/api/orders/meridian-rows": r_meridian_rows,
+    "/api/orders/extras-copy": r_extras_copy, "/api/orders/invoice-pdf": r_invoice_pdf, "/api/orders/summary": r_summary, "/api/orders/summary-pdf": r_summary_pdf, "/api/orders/shipping": r_shipping, "/api/orders/discount": r_discount, "/api/orders/same-kid": r_same_kid, "/api/orders/shoot-reprice": r_shoot_reprice, "/api/orders/kit-status": r_kit_status, "/api/orders/kit-check": r_kit_check, "/api/orders/kit-apply": r_kit_apply, "/api/orders/meridian-settings": r_meridian_settings, "/api/orders/meridian-build": r_meridian_build, "/api/orders/meridian-report": r_meridian_report, "/api/orders/meridian-rows": r_meridian_rows, "/api/orders/price-fixes": r_price_fixes,
 }
 
 for _k in _MUTATING:

@@ -180,6 +180,10 @@ def run() -> int:
             await new Promise(r => setTimeout(r, 50)); window.pickPath = real; return count; }""")
         if n != 1:
             errors.append(f"Meridian folder window: Choose another place opened the folder browser {n} times")
+        step("Price corrections window", lambda: pg.click("#modView .kit-line [data-ord='fixes']"), 900)
+        if os.environ.get("KS_SHOTS"):
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "fixes.png"))
+        step("Price corrections: cancel", lambda: pg.click(".modal-card [data-close]"), 400)
         step("CSV order: back to by size", lambda: pg.click("#modView [data-ord='csv-off']"), 600)
         step("Check order", lambda: pg.evaluate("() => Ord.openCheck()"), 900)
         step("Check order: Done", lambda: pg.click(".ck-card [data-close]"), 500)

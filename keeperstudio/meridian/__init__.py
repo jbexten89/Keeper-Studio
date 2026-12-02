@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import csv
+import json
 import io
 import runpy
 import shutil
@@ -58,14 +59,85 @@ def reload() -> None:
 
 
 def products() -> dict[str, dict]:
+    """Meridian's products, with Jamie's price corrections laid on top (see fixes())."""
     global _products
     if _products is None:
-        _products = {}
-        for path in (kit_file("products.csv"), PRODUCTS_EXTRA):
-            if path.is_file():
-                with open(path, encoding="utf-8-sig", newline="") as f:
-                    _products.update({r["product_code"].strip(): r for r in csv.DictReader(f)})
+        raw = _raw_products()
+        for code, fx in fixes().items():
+            p = raw.get(code)
+            if p and _same_price(p.get("base_price_usd"), fx.get("was")):
+                raw[code] = {**p, "base_price_usd": f"{float(fx['was']) + float(fx['add']):.2f}",
+                             "_listed": p.get("base_price_usd"), "_fix": f"{float(fx['add']):+.2f}"}
+        _products = raw
     return _products
+
+
+def _raw_products() -> dict[str, dict]:
+    """Meridian's products exactly as the kit lists them."""
+    raw = {}
+    for path in (kit_file("products.csv"), PRODUCTS_EXTRA):
+        if path.is_file():
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                raw.update({r["product_code"].strip(): r for r in csv.DictReader(f)})
+    return raw
+
+
+# ── Price corrections: Meridian's kit lists a price that's wrong (8 wallets is really $0.20 more).
+# Each one remembers the kit price it corrects, so it only applies while the kit still lists that
+# price; when an update changes it, Meridian has fixed it and the correction goes away.
+DEFAULT_FIXES = {"PKG-8-Wallets": {"add": 0.20, "was": "1.96", "note": "Meridian charges $0.20 more than the kit lists"}}
+
+
+def _fixes_file() -> Path:
+    from .. import paths
+    return paths.data_dir() / "meridian-price-fixes.json"
+
+
+def _same_price(a, b) -> bool:
+    try:
+        return abs(float(a) - float(b)) < 0.005
+    except (TypeError, ValueError):
+        return False
+
+
+def fixes() -> dict:
+    import os
+    if os.environ.get("KS_NO_PRICE_FIXES"):
+        return {}
+    f = _fixes_file()
+    try:
+        if f.is_file():
+            return json.loads(f.read_text(encoding="utf-8")).get("fixes", {})
+        save_fixes(DEFAULT_FIXES)  # first run: start with the 8 wallets correction
+        return dict(DEFAULT_FIXES)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_fixes(fx: dict) -> None:
+    f = _fixes_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"fixes": fx}, indent=1), encoding="utf-8")
+    reload()
+
+
+def listed_price(code: str) -> str:
+    return str((_raw_products().get(code) or {}).get("base_price_usd") or "")
+
+
+def prune_fixes() -> list[dict]:
+    """After a kit update: drop corrections whose price Meridian changed. Returns what was dropped."""
+    reload()
+    fx, gone, raw = fixes(), [], _raw_products()
+    for code, x in list(fx.items()):
+        now = (raw.get(code) or {}).get("base_price_usd")
+        if not _same_price(now, x.get("was")):
+            gone.append({"code": code, "name": (raw.get(code) or {}).get("product_name", code), "add": x.get("add"),
+                         "was": x.get("was"), "now": now or ""})
+            del fx[code]
+    if gone:
+        save_fixes(fx)
+    return gone
 
 
 def _all_products_csv(folder) -> Path:
@@ -74,7 +146,7 @@ def _all_products_csv(folder) -> Path:
     with open(kit_file("products.csv"), encoding="utf-8-sig", newline="") as f:
         head = next(csv.reader(f))
     with open(out, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=head)
+        w = csv.DictWriter(f, fieldnames=head, extrasaction="ignore")
         w.writeheader()
         w.writerows(products().values())
     return out
