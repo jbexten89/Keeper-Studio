@@ -13,6 +13,7 @@ Two things, both automatic:
 from __future__ import annotations
 
 import json
+import re
 import platform
 import shutil
 import sqlite3
@@ -141,12 +142,59 @@ def _prune(folder: Path, pattern: str, keep: int) -> None:
         old.unlink(missing_ok=True)
 
 
+KEEP_DAYS = 30   # one copy a day kept this long
+KEEP_ALL_DAYS = 2  # every copy from the last two days
+
+
+def _prune_days(folder: Path, pattern: str = "orders-*.sqlite3") -> None:
+    """Every copy from the last two days, then the newest of each day for 30 days."""
+    now = time.time()
+    by_day: dict[str, list[Path]] = {}
+    for f in folder.glob(pattern):
+        if "before-restore" in f.name:
+            continue
+        m = re.match(r"orders-(\d{4}-\d\d-\d\d)", f.name)
+        if m:
+            by_day.setdefault(m.group(1), []).append(f)
+    for day, files in by_day.items():
+        try:
+            age = (now - time.mktime(time.strptime(day, "%Y-%m-%d"))) / 86400
+        except ValueError:
+            continue
+        if age < KEEP_ALL_DAYS:
+            continue
+        files.sort(key=lambda f: f.name)
+        for old in (files if age > KEEP_DAYS else files[:-1]):
+            old.unlink(missing_ok=True)
+
+
+_soon = {"timer": None}
+AUTO_DELAY = 5 * 60  # a backup this long after the first change since the last one
+
+
+def backup_soon(book) -> None:
+    """After a change: back up within a few minutes (once, however many changes come)."""
+    if _soon["timer"] is not None:
+        return
+
+    def run():
+        _soon["timer"] = None
+        try:
+            backup_now(book, "auto")
+        except Exception:  # noqa: BLE001 - the next change or closing the app tries again
+            pass
+    t = threading.Timer(AUTO_DELAY, run)
+    t.daemon = True
+    _soon["timer"] = t
+    t.start()
+
+
 def backup_now(book, kind: str = "close") -> dict:
     """Copy the order book to backups/ (and the second place, if one is set)."""
     folder = backups_dir()
     name = f"orders-{time.strftime('%Y-%m-%d-%H%M%S')}-{kind}.sqlite3"
     dst = book.backup_to(folder / name)
-    _prune(folder, f"orders-*-{kind}.sqlite3", KEEP_CLOSE)
+    _prune_days(folder)
     out = {"file": str(dst), "second": "", "second_error": ""}
     second = settings().get("second") or ""
     if second:
@@ -155,7 +203,7 @@ def backup_now(book, kind: str = "close") -> dict:
             if not sd.is_dir():
                 raise FileNotFoundError(f"{second} isn't there (drive unplugged?)")
             shutil.copy2(dst, sd / name)
-            _prune(sd, "orders-*.sqlite3", KEEP_SECOND)
+            _prune_days(sd)
             out["second"] = str(sd / name)
         except Exception as e:  # noqa: BLE001
             out["second_error"] = str(e)
@@ -165,7 +213,7 @@ def backup_now(book, kind: str = "close") -> dict:
 
 def _describe(p: Path) -> dict:
     st = p.stat()
-    kind = "before-restore" if "before-restore" in p.name else "close" if p.name.endswith("-close.sqlite3") else "manual" if p.name.endswith("-manual.sqlite3") else "daily"
+    kind = "before-restore" if "before-restore" in p.name else "close" if p.name.endswith("-close.sqlite3") else "manual" if p.name.endswith("-manual.sqlite3") else "auto" if p.name.endswith("-auto.sqlite3") else "daily"
     shoots = envelopes = 0
     try:
         con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)

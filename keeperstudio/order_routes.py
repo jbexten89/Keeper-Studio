@@ -204,6 +204,7 @@ def _after_change(fn):
             sid = (b or {}).get("shoot_id") or (out.get("shoot_id") if isinstance(out, dict) else None)
             if not sid and isinstance(out, dict) and isinstance(out.get("shoot"), dict):  # shoot/save answers with the shoot
                 sid = out["shoot"].get("id")
+            SF.backup_soon(book)  # the whole order book, a few minutes later
             if sid:
                 book.touch(int(sid))
                 SF.writer.touch(book, int(sid))
@@ -331,6 +332,7 @@ def r_list(b):
                    "planned": not t["live"], "count": sum(1 for o in rows if o["team"] == t["name"])} for t in teams],
         "coaches": sorted({o["coach"] for o in rows if o["coach"]}, key=str.lower),
         "school": _school_status(sid, photos),
+        "backup": {k: v for k, v in SF.settings().items() if k in ("second", "last", "last_second_error")},
         "totals": {"orders": len(rows), "family_cents": fam_total, "extras": ex, "total_cents": total, "paid_cents": paid, "due_cents": total - paid,
                    "change_cents": sum(o["summary"].get("change_cents", 0) for o in rows),
                    "change_n": sum(1 for o in rows if o["summary"].get("change_cents")),

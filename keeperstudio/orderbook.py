@@ -252,7 +252,7 @@ class OrderBook:
                 src.backup(out)
                 out.close()
                 src.close()
-            for old in sorted(folder.glob("orders-*.sqlite3"))[:-30]:  # keep a month
+            for old in sorted(folder.glob("orders-????-??-??.sqlite3"))[:-30]:  # these daily ones: a month
                 old.unlink(missing_ok=True)
         except Exception:
             pass  # a failed backup must never stop the app opening

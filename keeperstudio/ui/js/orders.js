@@ -332,22 +332,22 @@ const Ord = {
     let L; try { L = await api('/api/orders/backups', {}); } catch (e) { return toast(esc(e.message)); }
     const s = this.shoot();
     const when = t => t ? new Date(t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
-    const kind = { daily: 'app opened', close: 'app closed', manual: 'by hand', 'before-restore': 'before a restore' };
+    const kind = { daily: 'app opened', close: 'app closed', manual: 'by hand', auto: 'after changes', 'before-restore': 'before a restore' };
     openModal(`<h3>Backups</h3>
       <div class="bk-grid">
         <span>This shoot’s photo folder</span><b>${s && s.folder ? `<span class="ok">✓</span> ${esc(s.folder)}` : '<span class="muted">not known yet — open the shoot’s photo folder in Library</span>'}</b>
         <span>Last backup</span><b>${when(L.last)}</b>
         <span>Second copy</span><b>${L.second ? esc(L.second) : '<span class="muted">off</span>'}${L.last_second_error ? `<br><span class="due">${esc(L.last_second_error)}</span>` : ''}</b>
       </div>
-      <p class="muted small">Envelopes, payments and team photos are saved in the photo folder as “Keeper Studio orders.json”, so copying the folder brings the orders too. The whole order book is also backed up each day and each time the app closes.</p>
+      <p class="muted small">Envelopes, payments and team photos are saved in the photo folder as “Keeper Studio orders.json”, so copying the folder brings the orders too. The whole order book is also backed up a few minutes after you make changes, each day, and each time the app closes — every copy from the last two days, then one a day for 30 days.${L.second ? '' : ' <b class="due">Keep a second copy on another drive or a OneDrive folder, so a failed drive can’t take your orders with it.</b>'}</p>
       <div class="btn-row"><button class="btn sm primary" data-bk="now">Back up now</button><button class="btn sm" data-bk="second">${L.second ? 'Change second copy…' : 'Keep a second copy…'}</button>${L.second ? '<button class="btn sm" data-bk="second-off">Turn second copy off</button>' : ''}</div>
       <div class="bk-list">${L.items.length ? L.items.slice(0, 40).map(b => `<div class="bk-row"><span>${when(b.time)}</span><span class="muted">${kind[b.kind] || ''}</span><span class="muted">${plural(b.shoots, 'shoot')} · ${plural(b.envelopes, 'envelope')}</span><button class="btn sm" data-bk-restore="${esc(b.name)}">Restore…</button></div>`).join('') : '<div class="muted">No backups yet.</div>'}</div>
       <div class="m-actions"><button class="btn" data-close>Done</button></div>`, card => {
       card.addEventListener('click', async e => {
         const b = e.target.closest('[data-bk]'), rs = e.target.closest('[data-bk-restore]');
         if (b && b.dataset.bk === 'now') { try { const r = await api('/api/orders/backup-now', {}); toast(r.second_error ? `Backed up · second copy failed: ${esc(r.second_error)}` : 'Backed up', 3500); } catch (er) { return toast(esc(er.message)); } this.backups(); }
-        else if (b && b.dataset.bk === 'second') { const p = await pickPath('folder', { initial: L.second || '' }); if (!p) return; try { await api('/api/orders/backup-second', { folder: p }); toast('Second copy on · backed up there now', 3500); } catch (er) { return toast(esc(er.message)); } this.backups(); }
-        else if (b && b.dataset.bk === 'second-off') { try { await api('/api/orders/backup-second', { folder: '' }); } catch {} this.backups(); }
+        else if (b && b.dataset.bk === 'second') { const p = await pickPath('folder', { initial: L.second || '' }); if (!p) return; try { await api('/api/orders/backup-second', { folder: p }); toast('Second copy on · backed up there now', 3500); } catch (er) { return toast(esc(er.message)); } await this.refresh(); renderLeft(); this.backups(); }
+        else if (b && b.dataset.bk === 'second-off') { try { await api('/api/orders/backup-second', { folder: '' }); } catch {} await this.refresh(); renderLeft(); this.backups(); }
         else if (rs) {
           const item = L.items.find(x => x.name === rs.dataset.bkRestore);
           confirmDialog(`Restore the backup from ${when(item && item.time)}?`, `Every shoot goes back to how it was then (${plural(item ? item.envelopes : 0, 'envelope')}). The order book as it is now is backed up first, so you can undo this from the same list.`, 'Restore', async () => {
@@ -1668,6 +1668,9 @@ const Ord = {
     { const sc = this.d && this.d.school;
       if (sc && sc.needed && !sc.sent_at) todo.push(`<span title="One 5×7 of every team, zipped and emailed to the school">School team 5×7s</span><b class="env-gaps"><button class="linkish due" data-ord="school">not sent</button></b>`);
       else if (sc && sc.sent_at && ((sc.changed || []).length || (sc.new || []).length)) todo.push(`<span title="${esc([...(sc.changed || []), ...(sc.new || [])].join(', '))}">School team 5×7s</span><b class="env-gaps"><button class="linkish due" data-ord="school">${(sc.changed || []).length + (sc.new || []).length} changed since sent</button></b>`); }
+    { const B = this.d.backup || {};  // the order book should be somewhere besides this PC
+      if (!B.second) todo.push(`<span title="Every envelope and payment lives on this PC only. Keep a second copy on another drive or a OneDrive folder.">Backups</span><b class="env-gaps"><button class="linkish due" data-ord="backups">on this PC only · fix</button></b>`);
+      else if (B.last_second_error) todo.push(`<span title="${esc(B.last_second_error)}">Second copy</span><b class="env-gaps"><button class="linkish due" data-ord="backups">didn't save · check</button></b>`); }
     { const c = this.checkCount();
       if (c.fix || c.look) todo.push(`<span title="Things that could print wrong: photo numbers, team photos, the same photo twice, money">Check order</span><b class="env-gaps"><button class="linkish ${c.fix ? 'due' : ''}" data-ord="check">${[c.fix ? `${c.fix} to fix` : '', c.look ? `${c.look} to look at` : ''].filter(Boolean).join(' · ')}</button></b>`); }
     if (T.glasses) todo.push(`<span title="Envelopes marked Glasses: photos to fix in Retouch">Glasses to retouch</span><b class="env-gaps"><button class="linkish" data-ord="tot-glasses" title="Show the glasses envelopes first">${T.glasses}</button></b>`);
