@@ -656,7 +656,7 @@ textarea:focus{border-color:var(--accent)}
 .tot-grid .big{font-size:20px;font-weight:600}
 .row .sub{display:block;color:var(--dim);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .two{display:flex;flex-direction:column;min-width:0;flex:1}
-.lab{padding:12px 16px 30px;max-width:980px}
+.lab{padding:12px 16px 30px}
 .lab-ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
 .lab-ctrl .pathrow{flex:1;min-width:280px}
 .lab-ctrl .path{direction:ltr}
@@ -664,7 +664,7 @@ textarea:focus{border-color:var(--accent)}
 .lab-grp>header{display:flex;gap:12px;align-items:baseline;padding:8px 12px;background:var(--panel-2);border-bottom:1px solid var(--border)}
 .lab-grp>header b{font-size:14px;font-weight:600}
 .lab-grp>header span{color:var(--muted);font-size:12px}
-.lab-it{display:grid;grid-template-columns:22px minmax(160px,1fr) 70px 50px 2fr;gap:10px;padding:5px 12px;border-bottom:1px solid #16191D;align-items:center;font-variant-numeric:tabular-nums}
+.lab-it{display:grid;grid-template-columns:22px minmax(160px,340px) 90px 50px minmax(0,1fr);gap:10px;padding:5px 12px;border-bottom:1px solid #16191D;align-items:center;font-variant-numeric:tabular-nums}
 .lab-it:last-child{border-bottom:0}
 .lab-it .mc{color:var(--muted);font-size:12px}.lab-it .mc.bad{color:var(--amber)}
 .mer{border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:0 0 16px;background:var(--panel)}

@@ -128,7 +128,9 @@ def run() -> int:
         if pg.locator(".lab-mates").count() != 1 or "Memory Mate" not in pg.inner_text(".lab-mates"):
             errors.append("Lab order: the Memory Mates to assemble line is missing")
         if os.environ.get("KS_SHOTS"):
+            pg.set_viewport_size({"width": 1806, "height": 940}); pg.wait_for_timeout(400)
             pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "lab.png"))
+            pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
         step("Check order", lambda: pg.evaluate("() => Ord.openCheck()"), 900)
         step("Check order: Done", lambda: pg.click(".ck-card [data-close]"), 500)
         STEPS.append("Check order: Done closes it")
