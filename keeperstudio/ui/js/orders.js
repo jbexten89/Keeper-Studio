@@ -457,7 +457,7 @@ const Ord = {
     } else if (this.view === 'lab' && this.pvLab) {  // the crop file a lab print uses, exactly as it goes to Meridian
       const L = this.pvLab;
       $('.pv-t', el).textContent = L.file;
-      $('.pv-sub', el).innerHTML = `<span class="pv-num">${esc(L.group)} crop</span><span class="pv-who">${esc(L.who)}</span>`;
+      $('.pv-sub', el).innerHTML = `<span class="pv-num">${L.item ? `Item ${esc(L.item)} · ` : ''}${esc(L.group)} crop</span><span class="pv-who">${esc(L.who)}</span>`;
       const im = $('img', el), none = $('.pv-none', el), u = previewUrl(L.path, 1600);
       if (im.dataset.u !== u) { im.dataset.u = u; im.src = u; } im.hidden = false; none.textContent = ''; el.dataset.p = '';
       return;
@@ -480,7 +480,7 @@ const Ord = {
   },
   // Lab order: show the crop file a print uses.
   pvShowLab(row) {
-    this.pvLab = { path: row.dataset.labpv, file: row.dataset.labt, group: row.dataset.labg, who: row.dataset.labw };
+    this.pvLab = { path: row.dataset.labpv, file: row.dataset.labt, group: row.dataset.labg, who: row.dataset.labw, item: row.dataset.item || '' };
     if (!prefs.ordPv || !prefs.ordPv.open) { prefs.ordPv = { ...(prefs.ordPv || {}), open: true }; savePrefs(); this.modbar(); }
     document.querySelectorAll('.lab-it.on').forEach(x => x.classList.remove('on')); row.classList.add('on');
     this.pvPaint();
@@ -1109,7 +1109,7 @@ const Ord = {
       const { job } = await api('/api/orders/meridian-build', { shoot_id: this.sid, crops_dir: this.crops, out_dir: dest, job: true });
       const fin = await pollJob(job, st => { this.merProg = st; this.paintMerProg(); });
       if (fin.error) throw new Error(fin.error.replace(/^\w+Error:\s*/, ''));
-      this.mer = fin.result;
+      this.mer = fin.result; this.csvD = null;
     } catch (e) { toast(esc(e.message), 6000); }
     this.merBusy = false; this.merProg = null; renderView();
   },
@@ -1129,7 +1129,7 @@ const Ord = {
     const li = (a, f) => a.map(x => `<li>${f(x)}</li>`).join('');
     const res = !R ? '' : `<div class="mer-res ${R.ok && !R.left_out.length ? 'ok' : 'bad'}">
         <div class="mer-top"><b>${!R.ok ? '✗ Not ready' : R.left_out.length ? `✓ CSV ready · ${plural(R.left_out.length, 'print line')} not in it` : '✓ Ready to send'}</b><span>${plural(R.items, 'item')} · ${plural(R.files, 'file')}${R.total ? ` · about $${esc(R.total)} before shipping` : ''}</span>
-          <span class="tb-spacer"></span>${R.csv ? '<button class="btn sm" data-ord="mer-preview">Preview</button>' : ''}${R.pdf ? `<button class="btn sm" onclick="reveal(${esc(JSON.stringify(R.pdf))})" title="${esc(R.pdf)}">PDF</button>` : ''}
+          <span class="tb-spacer"></span>${R.csv ? '<button class="btn sm" data-ord="csv-open" title="The order line by line in CSV order, with thumbnails, to tick off against Meridian’s cart">CSV order</button><button class="btn sm" data-ord="mer-preview">Preview</button>' : ''}${R.pdf ? `<button class="btn sm" onclick="reveal(${esc(JSON.stringify(R.pdf))})" title="${esc(R.pdf)}">PDF</button>` : ''}
           <button class="btn sm" onclick="reveal(${esc(JSON.stringify(R.csv || R.out_dir))})">Show</button>${R.csv ? '<button class="btn sm primary" data-ord="mer-site" title="Opens Meridian’s bulk-order page in your browser and shows the order folder to drop on it">Open Meridian ↗</button>' : ''}</div>
         <div class="muted small">Meridian’s checker ${R.ok ? 'passed' : 'found problems'}: ${plural(R.errors.length, 'error')}, ${plural(R.warnings.length, 'warning')}.${R.replaced ? ` Replaced the earlier build in this folder (${plural(R.replaced, 'old file')} removed).` : ''}</div>
         ${R.errors.length ? `<ul class="mer-err">${li(R.errors, esc)}</ul>` : ''}
@@ -1939,6 +1939,54 @@ const Ord = {
     if (p) return `<img class="o-tth ${cls}" src="${thumbUrl(p.path)}" loading="lazy" alt="" draggable="false" data-otteam="${p.id}" data-big="${thumbUrl(p.path, 400)}" title="${esc(tip)} — click to see it bigger">`;
     return `<span class="o-tth none ${uses.length ? 'need' : ''}" title="${esc(stem ? `${stem} isn't in the open folder` : `${o.team} has no team photo yet`)}"></span>`;
   },
+  // ── The built Meridian order in the CSV's own order, with each file's thumbnail, to tick off against Meridian's cart.
+  labCsv: false, csvD: null,
+  csvDir() {
+    const s = this.shoot(); if (!s) return '';
+    if (this.mer && this.mer.out_dir) return this.mer.out_dir;
+    const parent = (prefs.merDir || {})[s.id]; if (!parent) return '';
+    return parent + (parent.includes('\\') ? '\\' : '/') + sanitize(`Meridian order - ${s.name}`);
+  },
+  async csvLoad() {
+    try { this.csvD = await api('/api/orders/meridian-rows', { csv: (this.mer && this.mer.csv) || '', out_dir: this.csvDir() }); }
+    catch (e) { this.csvD = { error: e.message.replace(/^\w+Error:\s*/, ''), rows: [] }; }
+    if (this.view === 'lab') renderView();
+  },
+  csvKey() { return this.csvD && this.csvD.csv ? `${this.csvD.csv}|${this.csvD.built}` : ''; },
+  csvChecked() { const k = this.csvKey(); return new Set(((prefs.csvChecks || {})[k]) || []); },
+  csvTick(item, on) {
+    const k = this.csvKey(); if (!k) return;
+    const set = this.csvChecked(); (on ?? !set.has(item)) ? set.add(item) : set.delete(item);
+    prefs.csvChecks = { [k]: [...set] };  // only the newest build's ticks are kept
+    savePrefs();
+    const row = document.querySelector(`#modView .lab-it[data-item="${CSS.escape(item)}"]`); if (row) row.classList.toggle('done', set.has(item));
+    const n = document.querySelector('#modView .csv-n'); if (n) n.textContent = `${set.size} of ${this.csvD.rows.length} checked`;
+  },
+  csvSize(v) { prefs.csvThumb = v; savePrefs(); const l = document.querySelector('#modView .csv-list'); if (l) l.style.setProperty('--th', Math.round(v * 1.3) + 'px'); document.querySelectorAll('#modView .csv-th').forEach(i => { i.style.height = v + 'px'; }); },
+  csvSwitchHTML() {
+    const can = !!((this.mer && this.mer.csv) || this.csvDir());
+    if (!can) return '';
+    return `<div class="csv-switch"><div class="seg sm"><button class="${this.labCsv ? '' : 'on'}" data-ord="csv-off">By size</button><button class="${this.labCsv ? 'on' : ''}" data-ord="csv-on" title="The built order line by line, as in Meridian's CSV, with a thumbnail of each file — tick them off against Meridian's cart">CSV order${this.csvD && this.csvD.rows && this.csvD.rows.length ? ` (${this.csvD.rows.length})` : ''}</button></div>
+      ${this.labCsv ? `<span class="muted small">Click a row to see it big · ↑ ↓ to move · Space ticks it and moves on</span><span class="tb-spacer"></span><label class="csv-sz muted small">Thumbnails <input type="range" min="40" max="160" step="10" value="${prefs.csvThumb || 64}" data-csvsz oninput="Ord.csvSize(+this.value)"></label>` : ''}</div>`;
+  },
+  csvHTML() {
+    const D = this.csvD;
+    if (!D) { this.csvLoad(); return '<div class="msg">Reading the order CSV…</div>'; }
+    if (D.error) return `<div class="banner amber inline">${esc(D.error)}</div>`;
+    const done = this.csvChecked(), sz = prefs.csvThumb || 64, miss = D.rows.filter(r => !r.exists).length;
+    const qty = D.rows.reduce((a, r) => a + r.qty, 0), cents = D.rows.reduce((a, r) => a + r.cents, 0);
+    let grp = null, html = '';
+    for (const r of D.rows) {
+      if (r.group !== grp) { grp = r.group; const g = D.rows.filter(x => x.group === grp); html += `<header class="csv-h"><b>${esc(grp || 'Files')}</b><span>items ${esc(g[0].item)}–${esc(g[g.length - 1].item)} · ${plural(g.length, 'file')}</span></header>`; }
+      const on = this.pvLab && this.pvLab.path === r.path;
+      html += `<div class="lab-it csv ${done.has(r.item) ? 'done' : ''} ${on ? 'on' : ''} ${r.exists ? 'pvable' : 'gone'}" data-item="${esc(r.item)}" ${r.exists ? `data-labpv="${esc(r.path)}"` : ''} data-labt="${esc(r.file)}" data-labg="${esc(r.group)}" data-labw="${esc(r.for)}">
+        <button class="csv-ck" data-csvck="${esc(r.item)}" title="Tick when it matches Meridian's cart">✓</button><span class="csv-no">${esc(r.item)}</span>
+        ${r.exists ? `<img class="csv-th" src="${thumbUrl(r.path, sz <= 80 ? 160 : 320)}" loading="lazy" alt="" draggable="false" style="height:${sz}px">` : `<span class="csv-th gone" style="height:${sz}px" title="This file isn't in the order folder">missing file</span>`}
+        <span class="f" title="${esc(r.path)}">${esc(r.file)}</span><span class="mc">${esc(r.code)}</span><span class="pn">${esc(r.product)}${r.finish ? ` · ${esc(r.finish)}` : ''}</span><span class="q">×${r.qty}</span><span class="who" title="${esc(r.for)}">${esc(r.for)}</span></div>`;
+    }
+    const when = new Date(D.built * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return `<div class="lab-grp csv-list" style="--th:${Math.round(sz * 1.3)}px"><header class="csv-top"><b>Meridian CSV</b><span>${plural(D.rows.length, 'item')} · ${plural(qty, 'print')} · about ${fmt$(cents)} · built ${esc(when)}</span>${miss ? `<span class="bad">${plural(miss, 'file')} missing from the folder</span>` : ''}<span class="tb-spacer"></span><b class="csv-n">${done.size} of ${D.rows.length} checked</b>${done.size ? '<button class="btn sm" data-ord="csv-clear">Clear ticks</button>' : ''}</header>${html || '<div class="ord-empty">The CSV has no items.</div>'}</div>`;
+  },
   labCenter(v) {
     const L = this.lab;
     if (!L) { v.innerHTML = '<div class="msg">Working out the lab order…</div>'; return; }
@@ -1958,7 +2006,8 @@ const Ord = {
       ${noPic.length ? `<div class="banner amber inline">No photo picked yet for ${esc(noPic.slice(0, 5).join(', '))}${noPic.length > 5 ? ` and ${noPic.length - 5} more` : ''}</div>` : ''}
       <div class="lab-sum"><span><b>${prints}</b>to print</span><span><b>${need}</b>files</span>${L.crops_exists ? `<span><b>${found}</b>found</span><span><b>${need - found}</b>not cropped yet</span>` : ''}</div>
       ${L.mates ? `<div class="lab-mates"><b>${L.mates}</b> Memory Mate${L.mates === 1 ? '' : 's'} to assemble <span class="muted">— uses ${L.mates} individual 5x7${L.mates === 1 ? '' : 's'} + ${L.mates} team 5x7${L.mates === 1 ? '' : 's'}, already counted in the 5x7s below</span></div>` : ''}
-      ${L.groups.map(g => `<div class="lab-grp"><header><b>${esc(g.group)}</b><span>${plural(g.qty, /wallet/i.test(g.group) ? 'sheet' : 'print')} · ${plural(g.files, 'file')}</span></header>${g.items.map(it => `<div class="lab-it ${it.found ? 'pvable' : ''} ${this.pvLab && it.found && this.pvLab.path === it.found ? 'on' : ''}" ${it.found ? `data-labpv="${esc(it.found)}" data-labt="${esc(it.file)}" data-labg="${esc(g.group)}" data-labw="${esc(it.for.join(', '))}" title="Click to see this crop in the preview"` : ''}><span class="${it.found ? 'ok' : 'bad'}" title="${it.found ? 'Found in the crops folder' : it.file ? 'Not in the crops folder yet' : esc(it.why || 'No photo picked')}">${it.found ? '✓' : it.file ? '○' : '!'}</span><span class="f" title="${esc(it.found || it.file)}">${esc(it.file || it.why || 'no photo picked')}</span><span class="mc ${it.file && !it.mcode ? 'bad' : ''}" title="${esc(it.mcode ? `Meridian: ${it.mname} ×${it.mqty}` : 'No Meridian product code yet: set one under Prices…, or order it on the website')}">${it.mcode ? esc(it.mcode) : it.file ? 'no code' : ''}</span><span class="q">×${it.qty}</span><span class="who" title="${esc(it.for.join(', '))}">${esc(it.for.join(', '))}</span></div>`).join('')}</div>`).join('') || '<div class="ord-empty">Nothing has been ordered yet.</div>'}
+      ${this.csvSwitchHTML()}
+      ${this.labCsv ? this.csvHTML() : L.groups.map(g => `<div class="lab-grp"><header><b>${esc(g.group)}</b><span>${plural(g.qty, /wallet/i.test(g.group) ? 'sheet' : 'print')} · ${plural(g.files, 'file')}</span></header>${g.items.map(it => `<div class="lab-it ${it.found ? 'pvable' : ''} ${this.pvLab && it.found && this.pvLab.path === it.found ? 'on' : ''}" ${it.found ? `data-labpv="${esc(it.found)}" data-labt="${esc(it.file)}" data-labg="${esc(g.group)}" data-labw="${esc(it.for.join(', '))}" title="Click to see this crop in the preview"` : ''}><span class="${it.found ? 'ok' : 'bad'}" title="${it.found ? 'Found in the crops folder' : it.file ? 'Not in the crops folder yet' : esc(it.why || 'No photo picked')}">${it.found ? '✓' : it.file ? '○' : '!'}</span><span class="f" title="${esc(it.found || it.file)}">${esc(it.file || it.why || 'no photo picked')}</span><span class="mc ${it.file && !it.mcode ? 'bad' : ''}" title="${esc(it.mcode ? `Meridian: ${it.mname} ×${it.mqty}` : 'No Meridian product code yet: set one under Prices…, or order it on the website')}">${it.mcode ? esc(it.mcode) : it.file ? 'no code' : ''}</span><span class="q">×${it.qty}</span><span class="who" title="${esc(it.for.join(', '))}">${esc(it.for.join(', '))}</span></div>`).join('')}</div>`).join('') || '<div class="ord-empty">Nothing has been ordered yet.</div>'}
     </div></div>`;
   },
   totalHTML(pr, d) {
@@ -2129,6 +2178,7 @@ const Ord = {
     if (k === 'n' && !e.shiftKey) { this.newOrder(); return true; }
     if (k === 'v' && !e.shiftKey && S.photos.length) { this.pvToggle(); return true; }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && this.view === 'an') { this.stepTeam(e.key === 'ArrowDown' ? 1 : -1); return true; }
+    if (e.key === ' ' && this.view === 'lab' && this.labCsv && this.pvLab && this.pvLab.item) { this.csvTick(this.pvLab.item, true); this.labStep(1); return true; }
     if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && this.view === 'lab') { this.labStep(e.key === 'ArrowDown' ? 1 : -1); return true; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (this.view !== 'orders') return false; this.move(e.key === 'ArrowDown' ? 1 : -1); return true; }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && S.view.length) {
@@ -2325,6 +2375,7 @@ function bindModuleEvents() {
       const so = t.closest('[data-osort]'); if (so) { const k = so.dataset.osort; Ord.sort = Ord.sort.k === k ? { k, dir: -Ord.sort.dir } : { k, dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.paintRows(); return; }
       const tb = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-othumb]'); if (tb) { Ord.thumbHover(null);  Ord.select(+tb.dataset.othumb).then(() => { if (!(prefs.ordPv && prefs.ordPv.open)) Ord.pvToggle(); else Ord.pvPaint(); }); return; }
       const rf = t.closest('[data-ord=row-form]'); if (rf) { Ord.orderHover(null); Ord.openForm(+rf.dataset.id); return; }
+      const ck = t.closest('[data-csvck]'); if (ck) { Ord.csvTick(ck.dataset.csvck); return; }
       const lp = t.closest('[data-labpv]'); if (lp) { Ord.pvShowLab(lp); return; }
       const tt = !(e.ctrlKey || e.metaKey || e.shiftKey) && t.closest('[data-otteam]'); if (tt) { Ord.thumbHover(null); const pid = +tt.dataset.otteam; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); return; }
       const tr = t.closest('tr[data-oid]'); if (tr) { Ord.clickRow(+tr.dataset.oid, e); return; }
@@ -2338,7 +2389,7 @@ function bindModuleEvents() {
         else if (a === 'delete') Ord.del(); else if (a === 'team-photo') Ord.teamPhoto(oa.dataset.team); else if (a === 'team-rename') Ord.renameTeam(oa.dataset.team);
         else if (a === 'use-photo') { const p = S.byId.get(S.active); if (p && Ord.draft) { Ord.draft.image = stemOf(p.name); Ord.changed(true); } }
         else if (a === 'import') Ord.importWeb(); else if (a === 'prices') Ord.openPrices(); else if (a === 'select-photos') Ord.selectOrdered();
-        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'check') Ord.openCheck(); else if (a === 'same-kid-yes') Ord.sameKid(true); else if (a === 'same-kid-off') Ord.sameKid(false); else if (a === 'same-kid-no') { Ord.skNo = `${Ord.draft && Ord.draft.id}|${stemOf((Ord.draft && Ord.draft.image) || '')}`; keepScroll('#right', () => Ord.right()); toast('Left as is — Check order will still flag it', 2500); } else if (a === 'team-view') { const pid = +oa.dataset.id; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); } else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian(); else if (a === 'mer-site') { const R = Ord.mer || {}; reveal(R.out_dir || R.csv); api('/api/open-url', { url: 'https://www.meridianprofessionalimaging.com/site/bulk-order' }).catch(err => toast(esc(err.message))); }
+        else if (a === 'team-drop') Ord.dropPlanned(oa.dataset.team); else if (a === 'team-list') Ord.openTeamList(); else if (a === 'loose-teams') Ord.showLooseTeams(); else if (a === 'envelopes-pdf') Ord.envelopesPdf(); else if (a === 'envelope-pdf') { if (Ord.draft && Ord.draft.id) Ord.envelopesPdf([Ord.draft.id]); } else if (a === 'row-form') Ord.openForm(+oa.dataset.id); else if (a === 'envelope-form') { const id = Ord.draft && Ord.draft.id; if (id) (async () => { await Ord.flush(); await Ord.refresh(); Ord.openForm(id); })(); } else if (a === 'school') Ord.openSchool(); else if (a === 'lab-crops') Ord.pickCrops(); else if (a === 'lab-build') Ord.buildLab(); else if (a === 'thumbs') { prefs.ordThumbs = !Ord.thumbs(); savePrefs(); Ord.render(); toast(Ord.thumbs() ? 'Photo thumbnails on' : 'Photo thumbnails off · click ▢ beside Photo to turn them back on', 4000); } else if (a === 'an-unsold') { Ord.anUnsold = !Ord.anUnsold; Ord.anPaint(); } else if (a === 'an-teams') { Ord.anAllTeams = !Ord.anAllTeams; Ord.anPaint(); } else if (a === 'an-mp') { const c = oa.dataset.c, m = Ord.anMp || { c: 'profit', d: -1 }; Ord.anMp = { c, d: m.c === c ? -m.d : (c === 'label' ? 1 : -1) }; Ord.anPaint(); } else if (a === 'an-mp-all') { Ord.anMpAll = !Ord.anMpAll; Ord.anPaint(); } else if (a === 'kit-check') Ord.kitCheck(); else if (a === 'check') Ord.openCheck(); else if (a === 'same-kid-yes') Ord.sameKid(true); else if (a === 'same-kid-off') Ord.sameKid(false); else if (a === 'same-kid-no') { Ord.skNo = `${Ord.draft && Ord.draft.id}|${stemOf((Ord.draft && Ord.draft.image) || '')}`; keepScroll('#right', () => Ord.right()); toast('Left as is — Check order will still flag it', 2500); } else if (a === 'team-view') { const pid = +oa.dataset.id; S.active = pid; S.selected = new Set([pid]); S.anchor = pid; refreshSelection(); if (!S.fs) toggleFs(); } else if (a === 'pc-tgt') { prefs.pcTarget = Math.min(90, Math.max(50, (prefs.pcTarget || 70) + +oa.dataset.d)); savePrefs(); Ord.anPaint(); } else if (a === 'pc-try') { if (prefs.ordWhatIfClosed) Ord.wiToggle(); Ord.wiSet(oa.dataset.k, (+oa.dataset.s / 100).toFixed(2)); toast(`What if: ${fmt$(+oa.dataset.s)} — see the panel on the right`, 2500); } else if (a === 'to-an') Ord.setView('an'); else if (a === 'tot-glasses') { Ord.team = 'all'; Ord.sort = { k: 'glasses', dir: 1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'tot-nophoto') { Ord.team = 'all'; Ord.sort = { k: 'image', dir: -1 }; prefs.ordSort = Ord.sort; savePrefs(); Ord.setView('orders'); } else if (a === 'backups') Ord.backups(); else if (a === 'matching') Ord.matchingPdf(); else if (a === 'env-missing') Ord.newOrder(+oa.dataset.n); else if (a === 'env-noname') { Ord.team = 'all'; renderLeft(); Ord.select(+oa.dataset.id).then(() => Ord.askName()); } else if (a === 'env-dup') { Ord.sort = { k: 'env', dir: 1 }; Ord.team = 'all'; renderLeft(); const o = Ord.d.orders.find(x => String(x.envelope).trim() === oa.dataset.n); if (o) Ord.select(o.id); } else if (a === 'pv') Ord.pvToggle(); else if (a === 'short-accept' && Ord.draft) { const d = Ord.draft, t = Ord.price(d.lines).total; d.accepted_cents = Math.max(0, t - (d.paid_cents || 0)); Ord.changed(true); Ord.askName(); toast(`Accepted ${fmt$(d.accepted_cents)} short — the envelope counts as paid`, 3000); } else if (a === 'short-undo' && Ord.draft) { Ord.draft.accepted_cents = 0; Ord.changed(true); } else if (a === 'change-given' && Ord.draft) { const d = Ord.draft; d.paid_cents = Ord.price(d.lines).total; Ord.changed(true); toast('Change given — recorded as paid in full', 2500); } else if (a === 'team-up' || a === 'team-down') Ord.moveTeam(oa.dataset.team, a === 'team-up' ? -1 : 1); else if (a === 'tot-full') { Ord.totFull = true; renderLeft(); } else if (a === 'summary') Ord.summary(); else if (a === 'extras') Ord.openExtras(); else if (a === 'wi-toggle') Ord.wiToggle(); else if (a === 'wi-reset') { Ord.wi = {}; Ord.wiPaint(); } else if (a === 'csv-on') { Ord.labCsv = true; Ord.csvD = null; Ord.pvLab = null; renderView(); } else if (a === 'csv-off') { Ord.labCsv = false; Ord.pvLab = null; renderView(); } else if (a === 'csv-open') { Ord.labCsv = true; Ord.csvD = null; Ord.pvLab = null; renderView(); document.querySelector('#modView .csv-switch')?.scrollIntoView({ block: 'start' }); } else if (a === 'csv-clear') { prefs.csvChecks = {}; savePrefs(); renderView(); } else if (a === 'mer-build') Ord.buildMeridian(); else if (a === 'mer-preview') Ord.previewMeridian(); else if (a === 'mer-site') { const R = Ord.mer || {}; reveal(R.out_dir || R.csv); api('/api/open-url', { url: 'https://www.meridianprofessionalimaging.com/site/bulk-order' }).catch(err => toast(esc(err.message))); }
         else if (a === 'picks-only') Ord.setPicksOnly(!Ord.picksOnly());
         else if (a === 'cancel-team-pick') Ord.endTeamPick();
         else if (a === 'select-all') Ord.selectAllRows(); else if (a === 'clear-multi') Ord.clearMulti(); else if (a === 'bulk-apply') Ord.bulkApply();

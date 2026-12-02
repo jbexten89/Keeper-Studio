@@ -324,3 +324,22 @@ def _group_of(plan: dict, item: dict) -> str:
         if any(x is item for x in g["items"]):
             return g["group"]
     return "Prints"
+
+
+def csv_rows(order_csv) -> dict:
+    """The built order, line by line in the CSV's own order, with where each file is, to check an upload against."""
+    order_csv = Path(order_csv)
+    with open(order_csv, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    out = []
+    for r in rows:
+        rel = r.get("file_name") or ""
+        path = order_csv.parent / rel
+        p = products().get(r.get("product_code") or "") or {}
+        each = float(p.get("base_price_usd") or 0) + _upcharge(p.get("finish_choices", ""), r.get("finish", ""))
+        qty = int(r.get("quantity") or 0)
+        out.append({"item": r.get("item_id") or "", "code": r.get("product_code") or "", "product": p.get("product_name", ""),
+                    "qty": qty, "file": rel.split("/")[-1], "group": rel.split("/")[0] if "/" in rel else "",
+                    "path": str(path), "exists": path.is_file(), "finish": r.get("finish") or "",
+                    "for": (r.get("notes") or "").removeprefix("For "), "cents": round(each * qty * 100)})
+    return {"csv": str(order_csv), "built": order_csv.stat().st_mtime, "rows": out}

@@ -64,6 +64,27 @@ def seed(port: int) -> None:
         {"src": "teams", "size": "8x10", "product": "Professional Prints", "counts": {"Varsity": 1, "JV": 1}, "price_cents": 0}]}})
 
 
+def fake_meridian_order() -> Path:
+    """A built Meridian order folder: crops in size folders and the CSV, as Build Meridian order makes."""
+    from PIL import Image, ImageDraw
+    d = Path(tempfile.mkdtemp(prefix="ks-mer-"))
+    rows = [("8x10", "R1680A", "01-JV_E001_IMG_5370_8x10.jpg", 2, "Envelope 1 · Kid 1", (200, 250)),
+            ("8x10", "R1680A", "02-JV_E002_IMG_5371_8x10.jpg", 1, "Envelope 2 · Kid 2", (200, 250)),
+            ("8x10", "R1680A", "03-School_IMG_5375_10x8.jpg", 1, "School: Smoke School (Varsity team)", (250, 200)),
+            ("5x7", "RA1657", "01-JV_E001_IMG_5370_5x7.jpg", 1, "Envelope 1 · Kid 1", (200, 280)),
+            ("5x7", "RA1657", "02-Varsity_E003_IMG_5372_5x7.jpg", 2, "Envelope 3 · Kid 3", (200, 280)),
+            ("Wallets", "PKG-8-Wallets", "02-Varsity_E003_IMG_5372_wallet.jpg", 1, "Envelope 3 · Kid 3", (200, 280))]
+    lines = ["order_name,account_email,delivery,color_correction,item_id,product_code,quantity,file_name,finish,notes"]
+    for i, (g, code, name, q, who, size) in enumerate(rows, 1):
+        (d / g).mkdir(exist_ok=True)
+        im = Image.new("RGB", size, (40 + 30 * i, 60, 110)); dr = ImageDraw.Draw(im)
+        dr.ellipse((size[0] // 2 - 30, size[1] // 3 - 30, size[0] // 2 + 30, size[1] // 3 + 30), fill=(222, 184, 150))
+        im.save(d / g / name)
+        lines.append(f"Smoke,you@example.com,ship,no,{i},{code},{q},{g}/{name},,For {who}")
+    (d / "Smoke-meridian-order.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return d
+
+
 def run() -> int:
     from playwright.sync_api import sync_playwright
 
@@ -131,6 +152,21 @@ def run() -> int:
             pg.set_viewport_size({"width": 1806, "height": 940}); pg.wait_for_timeout(400)
             pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "lab.png"))
             pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
+        mo = fake_meridian_order()
+        step("Lab order: CSV order view", lambda: (pg.evaluate(f"() => {{ Ord.mer = {{ csv: {json.dumps(str(mo / 'Smoke-meridian-order.csv'))}, out_dir: {json.dumps(str(mo))}, ok: true, errors: [], warnings: [], items: 6, files: 6, left_out: [], estimate: 30.71 }}; renderView(); }}"),
+                                                   pg.click("#modView [data-ord='csv-on']")), 1200)
+        step("CSV order: tick two", lambda: (pg.locator("#modView [data-csvck]").nth(0).click(), pg.locator("#modView [data-csvck]").nth(1).click()), 300)
+        step("CSV order: preview a row", lambda: pg.locator("#modView .lab-it.csv[data-labpv]").nth(2).click(), 600)
+        STEPS.append("CSV order: rows and ticks")
+        if pg.locator("#modView .lab-it.csv").count() != 6 or "2 of 6 checked" not in pg.inner_text("#modView .csv-n"):
+            errors.append("CSV order: expected 6 rows with 2 ticked")
+        if os.environ.get("KS_SHOTS"):
+            pg.set_viewport_size({"width": 1806, "height": 940}); pg.wait_for_timeout(500)
+            pg.evaluate("() => { document.querySelector('#modView .csv-switch').scrollIntoView({block:'start'}); const p = prefs.ordPv; if (p) { p.x = 1180; p.y = 330; p.w = 300; p.h = 380; Ord.pvPaint(); } }")
+            pg.wait_for_timeout(500)
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "csv.png"))
+            pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
+        step("CSV order: back to by size", lambda: pg.click("#modView [data-ord='csv-off']"), 600)
         step("Check order", lambda: pg.evaluate("() => Ord.openCheck()"), 900)
         step("Check order: Done", lambda: pg.click(".ck-card [data-close]"), 500)
         STEPS.append("Check order: Done closes it")

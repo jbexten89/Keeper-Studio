@@ -1193,3 +1193,20 @@ textarea:focus{border-color:var(--accent)}
 .xpk-foot{display:flex;gap:8px;align-items:center}
 .ex-chip .fn{margin-left:6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .ex-or{margin-left:6px;min-width:62px}
+
+.csv-switch{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
+.csv-sz{display:flex;align-items:center;gap:8px}.csv-sz input{width:120px}
+.csv-list header.csv-top{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.csv-list header.csv-top .bad{color:var(--danger,#E5484D)}
+.csv-list .csv-n{font-weight:600;color:var(--text)}
+.csv-list header.csv-h{background:var(--bg);border-top:1px solid var(--border)}
+.lab-it.csv{grid-template-columns:26px 40px var(--th,84px) minmax(160px,300px) 90px minmax(120px,240px) 50px minmax(0,1fr)}
+.lab-it.csv .csv-no{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.lab-it.csv .csv-th{display:block;width:auto;max-width:100%;justify-self:center;border-radius:3px;background:var(--bg);object-fit:contain}
+.lab-it.csv .csv-th.gone{display:grid;place-items:center;aspect-ratio:4/5;border:1px dashed var(--danger,#E5484D);color:var(--danger,#E5484D);font-size:10px;padding:2px;text-align:center}
+.lab-it.csv .pn{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.csv-ck{width:20px;height:20px;border-radius:5px;border:1.5px solid var(--border-2);background:transparent;color:transparent;font-size:12px;line-height:1;cursor:pointer;padding:0}
+.csv-ck:hover{border-color:var(--accent)}
+.lab-it.csv.done .csv-ck{background:var(--ok,#3CC79A);border-color:var(--ok,#3CC79A);color:#07080A}
+.lab-it.csv.done{opacity:.55}
+.lab-it.csv.done.on{opacity:1}
