@@ -1191,3 +1191,4 @@ textarea:focus{border-color:var(--accent)}
 .xpk-ph i.pk{left:7px}.xpk-ph i.tm{left:24px}.xpk-ph i.env{right:7px}
 .xpk-ph.on::after{content:"✓";position:absolute;right:7px;bottom:22px;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;display:grid;place-items:center}
 .xpk-foot{display:flex;gap:8px;align-items:center}
+.ex-chip .fn{margin-left:6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
