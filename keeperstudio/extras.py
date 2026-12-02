@@ -93,8 +93,9 @@ def _parts(it: dict, team_photos: dict) -> list[dict]:
         t = it.get("team") or ""
         return [{"frame": O.frame_stem(team_photos.get(t)), "qty": item_qty(it), "label": f"{t} team",
                  "landscape": True, "team": t}]
+    # one photo: portrait unless it's marked landscape (a team or group shot, cropped 10x8, 7x5 …)
     return [{"frame": O.frame_stem(it.get("image")), "qty": item_qty(it), "label": it.get("label") or O.frame_stem(it.get("image")),
-             "landscape": False, "team": ""}]
+             "landscape": bool(it.get("landscape")), "team": ""}]
 
 
 def lines(order: dict, team_photos: dict, crop_names: set[str] | None = None) -> list[dict]:

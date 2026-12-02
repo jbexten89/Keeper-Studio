@@ -1207,6 +1207,7 @@ const Ord = {
     if (!this.crops) this.crops = (await DB.get('kv', 'orders|crops|' + this.sid).catch(() => null)) || Crop.outDir || '';
     await this.loadExtras();
     if (!this.ex) return;
+    await this.exFixLand(); await this.loadExtras(); if (!this.ex) return;
     if (select != null) this.exSel = select;
     if (!this.ex.extras.some(e => e.id === this.exSel)) this.exSel = this.ex.extras.length ? this.ex.extras[0].id : null;
     openModal('<div id="exWin" class="exwin"></div>', card => {
@@ -1224,6 +1225,20 @@ const Ord = {
     catch (e) { toast(esc(e.message), 5000); this.ex = null; }
   },
   exCur() { return this.ex && this.ex.extras.find(e => e.id === this.exSel) || null; },
+  // a team or group shot is cropped landscape (10x8, 7x5 …), so its print is too
+  exLand(p) { if (!p) return false; const m = getMeta(p.key); return !!m.team || (p.w > 0 && p.h > 0 && p.w > p.h); },
+  // photo lines saved before orientation was kept: mark the team/group shots landscape so their crop is found
+  async exFixLand() {
+    for (const e of (this.ex && this.ex.extras) || []) {
+      let changed = false;
+      const items = (e.items || []).map(it => {
+        if (it.src === 'teams' || it.src === 'team' || it.landscape !== undefined || !it.image) return it;
+        const land = this.exLand(this.exPhotoFor(it.image)); if (!land) return it;
+        changed = true; return { ...it, landscape: true };
+      });
+      if (changed) await api('/api/orders/extra/save', { shoot_id: this.sid, order: { id: e.id, items } }).catch(() => {});
+    }
+  },
   // Choose any photos in the folder (ordered on an envelope or not) to add to a School & other order.
   exPk: null,
   exPkList() {
@@ -1276,7 +1291,7 @@ const Ord = {
           src = `<span class="ex-th">${(() => { const p = this.exPhotoFor(photos.get(it.team)); return p ? `<img src="${thumbUrl(p.path, 120)}" alt="">` : ''; })()}</span><select data-xf="team" data-i="${i}">${[...new Set([...teams, it.team || ''])].map(t => `<option ${t === it.team ? 'selected' : ''} value="${esc(t)}">${esc(t || 'Pick a team')}</option>`).join('')}</select> <span class="muted">team photo${photos.get(it.team) ? ' ' + esc(photos.get(it.team)) : ''}</span>`;
         } else {
           const p = this.exPhotoFor(it.image);
-          src = `<span class="ex-th">${p ? `<img src="${thumbUrl(p.path, 120)}" alt="">` : ''}</span><input class="ex-img" data-xf="image" data-i="${i}" value="${esc(it.image || '')}" placeholder="Photo # (e.g. 4412)" spellcheck="false"><input class="ex-lbl" data-xf="label" data-i="${i}" value="${esc(it.label || '')}" placeholder="Name on it" spellcheck="false">`;
+          src = `<span class="ex-th">${p ? `<img src="${thumbUrl(p.path, 120)}" alt="">` : ''}</span><input class="ex-img" data-xf="image" data-i="${i}" value="${esc(it.image || '')}" placeholder="Photo # (e.g. 4412)" spellcheck="false"><input class="ex-lbl" data-xf="label" data-i="${i}" value="${esc(it.label || '')}" placeholder="Name on it" spellcheck="false"><button class="btn sm ex-or" data-x="orient" data-i="${i}" title="${it.landscape ? 'Landscape: uses the wide crop (10x8, 7x5 …), like a team photo. Click for portrait.' : 'Portrait: uses the tall crop (8x10, 5x7 …). Click for landscape, for a team or group shot.'}">${it.landscape ? '▭ Wide' : '▯ Tall'}</button>`;
         }
         const q = qtyOf(it), pr = +it.price_cents || 0;
         const ws = (why[i] || []).map(l => `<span class="ex-why" title="${esc(l.label)}">${esc(it.src === 'teams' ? l.label.replace(/ team$/, '') + ': ' : '')}${esc(l.why)}</span>`).join('');
@@ -1359,7 +1374,7 @@ const Ord = {
       for (const id of ids) {
         const p = S.byId.get(id); if (!p) continue;
         const st = stemOf(p.name), o = this.d && this.d.orders.find(o => stemOf(o.edited || o.image || '').toLowerCase() === st.toLowerCase());
-        items.push({ ...base, src: 'photo', image: st, label: o ? [o.athlete, o.team].filter(Boolean).join(' · ') : '', qty: 1 });
+        items.push({ ...base, src: 'photo', image: st, landscape: this.exLand(p), label: o ? [o.athlete, o.team].filter(Boolean).join(' · ') : '', qty: 1 });
       }
       this.exPk = null;
       await this.exSave({ items });
@@ -1376,6 +1391,7 @@ const Ord = {
       if (src === 'photo') { const f = $$('#exWin [data-xf="image"]').pop(); if (f) f.focus(); }
       return;
     }
+    if (a === 'orient') { items[i].landscape = !items[i].landscape; return this.exSave({ items }); }
     if (a === 'rm') { items.splice(i, 1); return this.exSave({ items }); }
     if (a === 'cnt') { const it = items[i], t = b.dataset.t; it.counts = it.counts || {}; it.counts[t] = Math.max(0, (+it.counts[t] || 0) + +b.dataset.d); return this.exSave({ items }); }
     if (a === 'each') { const it = items[i], c = it.counts || {}; const names = [...new Set([...this.exTeams(), ...Object.keys(c)])];
@@ -1419,7 +1435,7 @@ const Ord = {
     else if (k === 'image') {
       let st = v.trim();
       if (/^\d+$/.test(st)) { const m = this.matches(st); if (m.length) st = m[0]; }
-      it.image = st;
+      it.image = st; it.landscape = this.exLand(this.exPhotoFor(st));
       if (!it.label && this.d) { const o = this.d.orders.find(o => stemOf(o.edited || o.image || '').toLowerCase() === st.toLowerCase());
         if (o) it.label = [o.athlete, o.team].filter(Boolean).join(' · '); }
     }
