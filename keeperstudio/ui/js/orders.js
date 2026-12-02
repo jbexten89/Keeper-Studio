@@ -1079,19 +1079,21 @@ const Ord = {
   },
   // Where the Meridian order folder goes: said plainly first (the Windows picker can't show a title).
   merWhere(s) {
-    const def = dirName(this.crops) || S.root || '', sep = def.includes('\\') ? '\\' : '/', name = sanitize(`Meridian order - ${s.name}`);
+    const saved = (prefs.merDir || {})[s.id];  // where this shoot's order went last time
+    const def = saved || dirName(this.crops) || S.root || '', sep = def.includes('\\') ? '\\' : '/', name = sanitize(`Meridian order - ${s.name}`);
     return new Promise(res => {
       let done = false; const end = v => { if (!done) { done = true; res(v); } };
       openModal(`<h3>Where should the Meridian order folder go?</h3>
         <p class="muted">Keeper Studio makes a new folder, <b>${esc(name)}</b>, with just the crops this order needs and Meridian's CSV. That folder is what you drop on Meridian's bulk-order page.</p>
-        ${def ? `<div class="mer-where"><span class="muted small">It will be</span><span class="mw-path">${esc(def + sep + name)}</span></div>` : ''}
+        ${def ? `<div class="mer-where"><span class="muted small">${saved ? 'Same place as last time' : 'It will be'}</span><span class="mw-path">${esc(def + sep + name)}</span></div>` : ''}
         <p class="muted small">Building again into the same place replaces the earlier order there, so nothing old is left for Meridian to pick up.</p>
         <div class="m-actions"><button class="btn" data-close>Cancel</button><button class="btn" data-mw="pick">Choose another place…</button>${def ? '<button class="btn primary" data-mw="here">Put it here</button>' : ''}</div>`,
         card => card.addEventListener('click', async e => {
           if (e.target.closest('[data-close]')) return end(null);
           const b = e.target.closest('[data-mw]'); if (!b) return;
-          if (b.dataset.mw === 'here') { end(def); closeModal(); return; }
-          closeModal(); end(await pickPath('folder', { initial: def }));
+          const keep = v => { if (v) { prefs.merDir = { ...(prefs.merDir || {}), [s.id]: v }; savePrefs(); } return v; };
+          if (b.dataset.mw === 'here') { end(keep(def)); closeModal(); return; }
+          closeModal(); end(keep(await pickPath('folder', { initial: def })));
         }));
     });
   },
