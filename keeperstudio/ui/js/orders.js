@@ -1084,6 +1084,7 @@ const Ord = {
       openModal(`<h3>Where should the Meridian order folder go?</h3>
         <p class="muted">Keeper Studio makes a new folder, <b>${esc(name)}</b>, with just the crops this order needs and Meridian's CSV. That folder is what you drop on Meridian's bulk-order page.</p>
         ${def ? `<div class="mer-where"><span class="muted small">It will be</span><span class="mw-path">${esc(def + sep + name)}</span></div>` : ''}
+        <p class="muted small">Building again into the same place replaces the earlier order there, so nothing old is left for Meridian to pick up.</p>
         <div class="m-actions"><button class="btn" data-close>Cancel</button><button class="btn" data-mw="pick">Choose another place…</button>${def ? '<button class="btn primary" data-mw="here">Put it here</button>' : ''}</div>`,
         card => card.addEventListener('click', async e => {
           if (e.target.closest('[data-close]')) return end(null);
@@ -1127,7 +1128,7 @@ const Ord = {
         <div class="mer-top"><b>${!R.ok ? '✗ Not ready' : R.left_out.length ? `✓ CSV ready · ${plural(R.left_out.length, 'print line')} not in it` : '✓ Ready to send'}</b><span>${plural(R.items, 'item')} · ${plural(R.files, 'file')}${R.total ? ` · about $${esc(R.total)} before shipping` : ''}</span>
           <span class="tb-spacer"></span>${R.csv ? '<button class="btn sm" data-ord="mer-preview">Preview</button>' : ''}${R.pdf ? `<button class="btn sm" onclick="reveal(${esc(JSON.stringify(R.pdf))})" title="${esc(R.pdf)}">PDF</button>` : ''}
           <button class="btn sm" onclick="reveal(${esc(JSON.stringify(R.csv || R.out_dir))})">Show</button>${R.csv ? '<button class="btn sm primary" data-ord="mer-site" title="Opens Meridian’s bulk-order page in your browser and shows the order folder to drop on it">Open Meridian ↗</button>' : ''}</div>
-        <div class="muted small">Meridian’s checker ${R.ok ? 'passed' : 'found problems'}: ${plural(R.errors.length, 'error')}, ${plural(R.warnings.length, 'warning')}.</div>
+        <div class="muted small">Meridian’s checker ${R.ok ? 'passed' : 'found problems'}: ${plural(R.errors.length, 'error')}, ${plural(R.warnings.length, 'warning')}.${R.replaced ? ` Replaced the earlier build in this folder (${plural(R.replaced, 'old file')} removed).` : ''}</div>
         ${R.errors.length ? `<ul class="mer-err">${li(R.errors, esc)}</ul>` : ''}
         ${R.warnings.length ? `<ul class="mer-warn">${li(R.warnings, esc)}</ul>` : ''}
         ${R.left_out.length ? `<div class="mer-sub">Not in the CSV — order these another way:</div><ul class="mer-warn">${li(R.left_out, x => `${esc(x.group)} ×${x.qty} for ${esc(x.for.join(', '))}: ${esc(x.why)}`)}</ul>` : ''}

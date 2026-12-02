@@ -221,6 +221,7 @@ def build(plan: dict, catalog: O.Catalog, crops_dir: Path, out_dir: Path, settin
     total = sum(1 for g in plan["groups"] for it in g["items"] if it["file"] and it["file"].lower() in found) + 2
     copied = [0]
     out_dir = Path(out_dir)
+    replaced = clear_old_order(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     in_order = str((settings or {}).get("envelope_order", "yes")).lower() != "no"
     if in_order:  # items (and so item numbers) in stuffing order too
@@ -259,7 +260,31 @@ def build(plan: dict, catalog: O.Catalog, crops_dir: Path, out_dir: Path, settin
     files = len({r["file_name"] for r in rows})
     say(total, total, "Done")
     return {"out_dir": str(out_dir), "csv": str(path) if rows else "", "pdf": pdf_path, "items": len(rows), "files": files,
-            "left_out": left_out, **result}
+            "left_out": left_out, "replaced": replaced, **result}
+
+
+_ORDER_FILES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".csv", ".pdf"}
+
+
+def clear_old_order(out_dir: Path) -> int:
+    """Building again into a folder an earlier build made: take out the earlier build's files first,
+    so a print that was removed or renamed since isn't left behind for Meridian's page to pick up.
+
+    Only a folder with a *-meridian-order.csv at its top counts as an earlier build, and only photos,
+    CSVs and PDFs (and folders left empty) are removed; anything else in it stays. Returns files removed."""
+    out_dir = Path(out_dir)
+    if not out_dir.is_dir() or not any(out_dir.glob("*-meridian-order.csv")):
+        return 0
+    gone = 0
+    for f in sorted(out_dir.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+        try:
+            if f.is_file() and f.suffix.lower() in _ORDER_FILES:
+                f.unlink(); gone += 1
+            elif f.is_dir() and not any(f.iterdir()):
+                f.rmdir()
+        except OSError:
+            pass
+    return gone
 
 
 def report(order_csv) -> dict:
