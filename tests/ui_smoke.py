@@ -198,6 +198,18 @@ def run() -> int:
         step("Orders: envelopes", lambda: pg.click("[data-seg='ordView'] [data-v='orders']"), 900)
         step("Orders: Shoot menu", lambda: pg.click("text=Shoot ▾"))
         step("Orders: School & other orders", lambda: pg.click(".dd-menu >> text=School & other orders…"), 1200)
+        if os.environ.get("KS_SHOTS"):
+            pg.set_viewport_size({"width": 1806, "height": 940})
+            pg.evaluate("""async () => { const cur = Ord.ex.extras.find(e => e.kind === 'School'); if (!cur) return;
+                const counts = { Varsity: 1, JV: 1, '7th Grade Boys Basketball': 1, '7th Grade Girls Basketball': 1, '8th Grade Boys Basketball': 1, '8th Grade Girls Basketball': 1, 'HS Boys Wrestling': 1, 'HS Girls Wrestling': 1, 'HS Varsity Cheerleading': 2, 'PreSchool': 0 };
+                Ord.exSel = cur.id; await api('/api/orders/extra/save', { shoot_id: Ord.sid, order: { id: cur.id, customer: 'Smoke Schools', items: [{ ...cur.items[0], counts }, { src: 'photo', image: 'IMG_5371', size: '8x10', product: 'Professional Prints', qty: 1, price_cents: 0, landscape: true }] } });
+                await Ord.loadExtras(); Ord.exPaint(); }""")
+            pg.wait_for_timeout(900)
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "school.png"))
+            pg.click("#exWin .ex-tt"); pg.wait_for_timeout(400)
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "school_fold.png"))
+            pg.click("#exWin .ex-tt"); pg.wait_for_timeout(300)
+            pg.set_viewport_size({"width": 1600, "height": 1000}); pg.wait_for_timeout(300)
         step("School & other orders: add one", lambda: pg.click("#exWin [data-x='new'][data-k='Park']"), 900)
         step("School & other: photos from the filmstrip", lambda: pg.click("#exWin [data-x='pk-open']"), 600)
         step("School & other: choose two photos", lambda: (pg.locator("#exWin .xpk-ph").nth(4).click(), pg.locator("#exWin .xpk-ph").nth(5).click()), 400)

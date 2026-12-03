@@ -1264,6 +1264,7 @@ const Ord = {
       card.classList.add('report', 'exw');
       const w = $('#exWin', card);
       w.addEventListener('click', e => this.exClick(e));
+      w.addEventListener('contextmenu', e => { if (e.target.closest('[data-x="cnt"]')) { e.preventDefault(); this.exClick(e); } });
       w.addEventListener('change', e => this.exChange(e));
       w.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.blur(); } });
       w.addEventListener('input', e => { if (e.target.matches('[data-xpk="q"]') && this.exPk) { this.exPk.q = e.target.value; this.exPkPaint(); } });
@@ -1274,6 +1275,7 @@ const Ord = {
     try { this.ex = await api('/api/orders/extras', { shoot_id: this.sid, crops_dir: this.crops || '' }); }
     catch (e) { toast(esc(e.message), 5000); this.ex = null; }
   },
+  exFold: new Set(),
   exCur() { return this.ex && this.ex.extras.find(e => e.id === this.exSel) || null; },
   // a team or group shot is cropped landscape (10x8, 7x5 …), so its print is too
   exLand(p) { if (!p) return false; const m = getMeta(p.key); return !!m.team || (p.w > 0 && p.h > 0 && p.w > p.h); },
@@ -1328,15 +1330,20 @@ const Ord = {
       const prodSel = (i, size, v) => { const ps = C.products[size] || []; return `<select data-xf="product" data-i="${i}">${ps.map(p => `<option value="${esc(p.product)}" ${p.product === v ? 'selected' : ''}>${esc(p.name)}${p.lab_cents != null ? ` · lab ${fmt$(p.lab_cents)}` : ''}</option>`).join('')}${ps.some(p => p.product === v) ? '' : `<option selected value="${esc(v)}">${esc(v)} (not at this size)</option>`}</select>`; };
       const qtyOf = it => it.src === 'teams' ? Object.values(it.counts || {}).reduce((a, n) => a + Math.max(0, +n || 0), 0) : Math.max(0, +it.qty || 0);
       const labOf = i => cur.lines.filter(l => l.item === i).reduce((a, l) => a + (l.lab_each || 0) * l.qty, 0);
+      const allFree = (cur.items || []).every(it => !(+it.price_cents));
       const teams = this.exTeams(), photos = new Map(((this.d && this.d.teams) || []).map(t => [t.name, t.image]));
       const rows = (cur.items || []).map((it, i) => {
         let src;
+        let chips = '';
         if (it.src === 'teams') {
           const c = it.counts || {}, names = [...new Set([...teams, ...Object.keys(c)])];
           const vals = names.map(t => +c[t] || 0), same = vals.every(v => v === vals[0]);
-          src = `<div class="ex-src"><span class="muted">Every team photo</span><span class="ex-each" title="Set every team at once">each <button class="btn sm" data-x="each" data-i="${i}" data-d="-1">−</button><b>${same ? vals[0] || 0 : '–'}</b><button class="btn sm" data-x="each" data-i="${i}" data-d="1">+</button></span></div><div class="ex-chips">${names.map(t => {
-            const n = +c[t] || 0, nophoto = n > 0 && !photos.get(t);
-            return `<span class="ex-chip ${n ? 'on' : ''} ${nophoto ? 'warn' : ''}" title="${nophoto ? 'No group photo picked for this team yet' : photos.get(t) ? `Team photo ${esc(photos.get(t))}` : ''}">${esc(t)}${photos.get(t) ? `<span class="fn">${esc(photos.get(t))}</span>` : nophoto ? ' · no photo' : ''}<span class="q"><button data-x="cnt" data-i="${i}" data-t="${esc(t)}" data-d="-1">−</button><b>× ${n}</b><button data-x="cnt" data-i="${i}" data-t="${esc(t)}" data-d="1">+</button></span></span>`; }).join('')}</div>`;
+          const on = names.filter(t => +c[t] > 0), off = names.filter(t => !(+c[t] > 0)), fk = `${cur.id}|${i}`, folded = this.exFold.has(fk);
+          src = `<div class="ex-src"><button class="ex-fold" data-x="fold" data-k="${esc(fk)}" title="${folded ? 'Show the teams' : 'Fold the teams up'}">${folded ? '▸' : '▾'}</button><b class="ex-tt" data-x="fold" data-k="${esc(fk)}">Every team photo</b><span class="muted small">${plural(on.length, 'team')}</span><span class="ex-each" title="Set every team at once">each <button class="btn sm" data-x="each" data-i="${i}" data-d="-1">−</button><b>${same ? vals[0] || 0 : '–'}</b><button class="btn sm" data-x="each" data-i="${i}" data-d="1">+</button></span></div>`;
+          if (!folded) chips = `<tr class="ex-chiprow"><td colspan="8"><div class="ex-chips">${on.map(t => {
+            const n = +c[t] || 0, ph = photos.get(t);
+            return `<span class="ex-chip on ${ph ? '' : 'warn'}" title="${ph ? `Team photo ${esc(ph)}` : 'No group photo picked for this team yet'}"><span class="tn">${esc(t)}</span><span class="fn">${ph ? esc(ph) : 'no photo'}</span><button class="cq" data-x="cnt" data-i="${i}" data-t="${esc(t)}" data-d="1" title="Click for one more · right-click or Shift-click for one less">×${n}</button></span>`; }).join('')}</div>
+            ${off.length ? `<div class="ex-off"><span class="muted small">Not getting one:</span>${off.map(t => `<button class="ex-addteam" data-x="cnt" data-i="${i}" data-t="${esc(t)}" data-d="1" title="Add ${esc(t)}">+ ${esc(t)}</button>`).join('')}</div>` : ''}</td></tr>`;
         } else if (it.src === 'team') {
           src = `<span class="ex-th">${(() => { const p = this.exPhotoFor(photos.get(it.team)); return p ? `<img src="${thumbUrl(p.path, 120)}" alt="">` : ''; })()}</span><select data-xf="team" data-i="${i}">${[...new Set([...teams, it.team || ''])].map(t => `<option ${t === it.team ? 'selected' : ''} value="${esc(t)}">${esc(t || 'Pick a team')}</option>`).join('')}</select> <span class="muted">team photo${photos.get(it.team) ? ' ' + esc(photos.get(it.team)) : ''}</span>`;
         } else {
@@ -1344,12 +1351,16 @@ const Ord = {
           src = `<span class="ex-th">${p ? `<img src="${thumbUrl(p.path, 120)}" alt="">` : ''}</span><input class="ex-img" data-xf="image" data-i="${i}" value="${esc(it.image || '')}" placeholder="Photo # (e.g. 4412)" spellcheck="false"><input class="ex-lbl" data-xf="label" data-i="${i}" value="${esc(it.label || '')}" placeholder="Name on it" spellcheck="false"><button class="btn sm ex-or" data-x="orient" data-i="${i}" title="${it.landscape ? 'Landscape: uses the wide crop (10x8, 7x5 …), like a team photo. Click for portrait.' : 'Portrait: uses the tall crop (8x10, 5x7 …). Click for landscape, for a team or group shot.'}">${it.landscape ? '▭ Wide' : '▯ Tall'}</button>`;
         }
         const q = qtyOf(it), pr = +it.price_cents || 0;
-        const ws = (why[i] || []).map(l => `<span class="ex-why" title="${esc(l.label)}">${esc(it.src === 'teams' ? l.label.replace(/ team$/, '') + ': ' : '')}${esc(l.why)}</span>`).join('');
-        return `<tr><td class="ex-srccell">${src}${ws ? `<div>${ws}</div>` : ''}</td><td>${sizeSel(i, it.size)}</td><td>${prodSel(i, it.size, it.product)}</td>
-          <td class="r">${it.src === 'teams' ? q : `<input class="ex-num" data-xf="qty" data-i="${i}" value="${q}" inputmode="numeric">`}</td>
+        let ws;
+        if (it.src === 'teams') {  // one line per kind of problem; the chips already mark which teams
+          const by = {}; for (const l of why[i] || []) (by[l.why] = by[l.why] || []).push(l.label.replace(/ team$/, ''));
+          ws = Object.entries(by).map(([w, ts]) => `<span class="ex-why" title="${esc(ts.join(', '))}">${plural(ts.length, 'team')}: ${esc(w)}</span>`).join('');
+        } else ws = (why[i] || []).map(l => `<span class="ex-why" title="${esc(l.label)}">${esc(l.why)}</span>`).join('');
+        return `<tr class="${it.src === 'teams' ? 'ex-teams' : ''}"><td class="ex-srccell">${src}${ws ? `<div>${ws}</div>` : ''}</td><td>${sizeSel(i, it.size)}</td><td>${prodSel(i, it.size, it.product)}</td>
+          <td class="r">${it.src === 'teams' ? `<span class="ex-qn" title="Set on each team below">${q}<i>prints</i></span>` : `<input class="ex-num" data-xf="qty" data-i="${i}" value="${q}" inputmode="numeric">`}</td>
           <td class="r"><input class="ex-money ${pr ? '' : 'free'}" data-xf="price" data-i="${i}" value="${(pr / 100).toFixed(2)}" inputmode="decimal" title="0 = free"></td>
-          <td class="r">${pr ? fmt$(pr * q) : '<span class="free">Free</span>'}</td><td class="r">${fmt$(labOf(i))}</td>
-          <td class="r"><button class="ex-del" data-x="rm" data-i="${i}" title="Remove this item">✕</button></td></tr>`;
+          <td class="r">${pr ? fmt$(pr * q) : allFree ? '<span class="muted">—</span>' : '<span class="free">Free</span>'}</td><td class="r">${fmt$(labOf(i))}</td>
+          <td class="r"><button class="ex-del" data-x="rm" data-i="${i}" title="Remove this item">✕</button></td></tr>${chips}`;
       }).join('');
       const blockers = cur.lines.filter(l => l.why);
       const notSetUp = [...new Set(blockers.filter(l => /set up in Crop/.test(l.why)).map(l => l.size))];
@@ -1358,9 +1369,9 @@ const Ord = {
       detail = `<div class="ex-cust"><label><span>For</span><input data-xf="kind" value="${esc(cur.kind || '')}" placeholder="School" spellcheck="false"></label>
           <label class="wide"><span>Customer</span><input data-xf="customer" value="${esc(cur.customer || '')}" placeholder="Bryan High School" spellcheck="false"></label>
           <label class="wide"><span>Contact</span><input data-xf="contact" value="${esc(cur.contact || '')}" placeholder="Name, email or phone" spellcheck="false"></label></div>
-        <table class="ex-t"><thead><tr><th>Photo</th><th>Size</th><th>Product</th><th class="r">Qty</th><th class="r">Price each</th><th class="r">Total</th><th class="r">Lab cost</th><th></th></tr></thead>
-          <tbody>${rows || `<tr><td colspan="8" class="muted">No items yet. Add team photos or one photo below.</td></tr>`}</tbody></table>
         <div class="ex-add"><span class="muted">Add:</span><button class="btn sm" data-x="add" data-src="teams">+ Every team photo</button><button class="btn sm" data-x="add" data-src="team">+ One team's photo</button><button class="btn sm" data-x="pk-open" title="Choose any photos in the filmstrip, ordered or not">+ Photos from the filmstrip…</button><button class="btn sm" data-x="add" data-src="photo" title="Type a photo number">+ By number</button>${X.crops_checked ? '' : `<span class="muted small" style="margin-left:auto">Crops aren't checked: choose the crops folder under Lab order.</span>`}</div>
+        <table class="ex-t"><thead><tr><th>Photo</th><th>Size</th><th>Product</th><th class="r">Qty</th><th class="r">Price each</th><th class="r">Total${allFree && (cur.items || []).length ? ' <span class="free">· Free</span>' : ''}</th><th class="r">Lab cost</th><th></th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="8" class="muted">No items yet. Add team photos or photos above.</td></tr>`}</tbody></table>
         ${banner}
         <div class="ex-pay"><span>Paid</span><input class="ex-money" data-xf="paid" value="${((cur.paid_cents || 0) / 100).toFixed(2)}" inputmode="decimal">
           ${segHTML('exPaid', pm, [['cash', 'Cash'], ['check', 'Check'], ['venmo', 'Venmo'], ...(pm === 'card' ? [['card', 'Card']] : []), ['other', 'Other']])}
@@ -1395,6 +1406,7 @@ const Ord = {
     if (b.closest('[data-seg="exPaid"]')) { const v = b.dataset.v, cur = this.exCur(); return this.exSave({ paid_method: cur && cur.paid_method === v ? '' : v }); }
     const a = b.dataset.x, i = +b.dataset.i;
     if (a === 'done') { this.exPk = null; closeModal(); await this.refresh(); this.render(); return; }
+    if (a === 'fold') { const k = b.dataset.k; this.exFold.has(k) ? this.exFold.delete(k) : this.exFold.add(k); return this.exPaint(); }
     if (a === 'pick') { this.exSel = +b.dataset.id; this.exDel = false; this.exPk = null; return this.exPaint(); }
     if (a === 'new') {
       const k = b.dataset.k, size = ((this.ex.choices.kinds || {})[k] || {}).size || '5x7';
@@ -1443,7 +1455,7 @@ const Ord = {
     }
     if (a === 'orient') { items[i].landscape = !items[i].landscape; return this.exSave({ items }); }
     if (a === 'rm') { items.splice(i, 1); return this.exSave({ items }); }
-    if (a === 'cnt') { const it = items[i], t = b.dataset.t; it.counts = it.counts || {}; it.counts[t] = Math.max(0, (+it.counts[t] || 0) + +b.dataset.d); return this.exSave({ items }); }
+    if (a === 'cnt') { const it = items[i], t = b.dataset.t, d = e.shiftKey || e.type === 'contextmenu' ? -1 : +b.dataset.d; it.counts = it.counts || {}; it.counts[t] = Math.max(0, (+it.counts[t] || 0) + d); return this.exSave({ items }); }
     if (a === 'each') { const it = items[i], c = it.counts || {}; const names = [...new Set([...this.exTeams(), ...Object.keys(c)])];
       const vals = names.map(t => +c[t] || 0), base = vals.every(v => v === vals[0]) ? vals[0] || 0 : Math.max(...vals);
       it.counts = Object.fromEntries(names.map(t => [t, Math.max(0, base + +b.dataset.d)])); return this.exSave({ items }); }

@@ -1235,3 +1235,23 @@ textarea:focus{border-color:var(--accent)}
 .fx-t{width:100%;border-collapse:collapse;margin:10px 0}.fx-t th{font-size:11.5px;color:var(--muted);font-weight:500;text-align:left;padding:4px 6px}
 .fx-t td{padding:6px;border-top:1px solid var(--border);vertical-align:top}.fx-t .fxn{text-align:right;white-space:nowrap}
 .fx-code{width:170px}.fx-add{width:70px;text-align:right}
+
+/* School & other: team photos as one row plus a chip grid underneath */
+.ex-t tr.ex-teams td{border-bottom:0}
+.ex-src{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ex-fold{background:none;border:0;color:var(--muted);cursor:pointer;padding:0;width:14px;font-size:11px}
+.ex-tt{cursor:pointer;font-weight:600}
+.ex-qn{font-variant-numeric:tabular-nums}.ex-qn i{font-style:normal;color:var(--muted);font-size:11.5px;margin-left:4px}
+.ex-chiprow td{padding:0 6px 10px 28px!important}
+.ex-chiprow .ex-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:5px 8px;max-width:none}
+.ex-chiprow .ex-chip{display:flex;justify-content:space-between;border-radius:6px;padding:3px 4px 3px 9px;min-width:0}
+.ex-chip .tn{flex:1;min-width:0;overflow-wrap:anywhere}
+.ex-chip .fn{flex:none}
+.ex-chip .cq{flex:none;margin-left:8px;min-width:36px;background:var(--raised);border:1px solid var(--border-2);border-radius:4px;color:var(--text);font:inherit;font-weight:600;font-size:12px;padding:1px 6px;cursor:pointer;font-variant-numeric:tabular-nums}
+.ex-chip .cq:hover{border-color:var(--accent)}
+.ex-off{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;margin-top:7px;font-size:12px}
+.ex-add{margin:4px 0 6px}
+.ex-addteam{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:12px;padding:0}.ex-addteam:hover{text-decoration:underline}
+.ex-teams .ex-why{margin-top:6px}
+.linkish{background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer}.linkish:hover{text-decoration:underline}
+.ex-srccell .ex-img{width:120px}.ex-srccell .ex-lbl{width:160px}
