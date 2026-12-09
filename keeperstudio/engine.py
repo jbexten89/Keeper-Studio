@@ -533,18 +533,42 @@ def group_aspect(cfg) -> float:
 
 
 def group_boxes(manual: dict, cfg, size) -> dict:
-    from photocropper.geometry import group_crop_box, manual_crop_box
+    """Each team-photo size's crop around a hand-drawn team box: {name: CropBox}."""
+    return {n: b for n, (b, _) in group_fit(manual, cfg, size).items()}
+
+
+def group_fit(manual: dict, cfg, size) -> dict:
+    """Each team-photo size's crop around a hand-drawn team box, and what it had to cut.
+
+    {name: (CropBox, trimmed)} — trimmed is "" when the whole box is inside the crop, else
+    "sides" or "top and bottom". A size whose shape can't hold the whole box takes the
+    largest crop of its shape the photo allows (reaching above and below the box, into
+    ceiling and floor, before giving up width), centred on the box, so as little of the
+    team as possible is cut."""
+    from photocropper.geometry import CropBox, group_crop_box
+    W, H = size
     a = group_aspect(cfg)
     w = manual["height"] * a
     x0 = manual["center_x"] - w / 2
     bbox = (int(round(max(0, x0))), int(round(max(0, manual["top"]))),
-            int(round(min(size[0], x0 + w))), int(round(min(size[1], manual["top"] + manual["height"]))))
+            int(round(min(W, x0 + w))), int(round(min(H, manual["top"] + manual["height"]))))
+    gcx, gcy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
     out = {}
     for r in cfg.landscape_ratios:
         box = group_crop_box(bbox, size, r.width, r.height, 0.0)
-        if box is None:
-            box, _ = manual_crop_box(manual["center_x"], manual["top"], manual["height"], (r.width, r.height), size)
-        out[r.name] = box
+        if box is not None:
+            out[r.name] = (box, "")
+            continue
+        lo, sh = max(r.width, r.height), min(r.width, r.height)
+        asp = lo / sh
+        bh = min(float(H), W / asp)                     # the biggest crop of this shape in the photo
+        bh = int(bh) // sh * sh if bh >= sh else bh
+        bw = int(round(bh * asp))
+        bh = int(round(bh))
+        left = int(round(min(max(gcx - bw / 2, 0), W - bw)))
+        top = int(round(min(max(gcy - bh / 2, 0), H - bh)))
+        cut = "sides" if bw < bbox[2] - bbox[0] else "top and bottom"
+        out[r.name] = (CropBox(left=left, top=top, width=bw, height=bh), cut)
     return out
 
 
@@ -573,7 +597,7 @@ def _process_image(path, detector, config, out_dir, lut=None, pose_detector=None
     post_lut = pipeline._resolve_enhance(source, lut, enhance_when)
     written = {}
     for name, box in group_boxes(m, config, source.size).items():
-        written[name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, name, path.suffix, config, post_lut)
+        written[name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, name, imageio.crop_suffix(path), config, post_lut)
     return pipeline.ImageResult(path, pipeline.OK, None, written)
 
 
@@ -603,7 +627,7 @@ def _band_group(path, config, out_dir, lut, enhance_when, segmenter):
     post_lut = pipeline._resolve_enhance(source, lut, enhance_when or "before")
     written = {}
     for name, box in visible_boxes(source.size, visible, config).items():
-        written[name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, name, path.suffix, config, post_lut)
+        written[name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, name, imageio.crop_suffix(path), config, post_lut)
     return pipeline.ImageResult(path, pipeline.OK, None, written)
 
 
@@ -733,7 +757,7 @@ def _apply_manual(path, config, out_dir, manual, *, detector=None, lut=None, enh
         post_lut = pipeline._resolve_enhance(source, use_lut, enhance_when or config.enhance_when)
         for r in own:
             box, _ = manual_crop_box(sq["center_x"], sq["top"], sq["height"], r.pair, source.size)
-            res.written[r.name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, r.name, path.suffix, config, post_lut)
+            res.written[r.name] = pipeline._write_crop(source, box.as_pil(), out_dir, path.stem, r.name, imageio.crop_suffix(path), config, post_lut)
     if persist:
         pipeline.save_manual_crop(out_dir, path.stem, manual)
     return res
@@ -834,6 +858,8 @@ def _plan_key(path: str, settings: dict, manual: dict | None) -> str | None:
     # PNGs became croppable after their "not a JPEG" checks were saved: a mark only on
     # non-JPEGs redoes those without touching every JPEG check already saved.
     ver = PLAN_VERSION if Path(path).suffix.lower() in (".jpg", ".jpeg") else f"{PLAN_VERSION}-png1"
+    if manual and manual.get("kind") == "group":
+        ver = f"{ver}-g2"  # hand-drawn team boxes: sizes that can't hold the team now use the photo's height first
     sig = json.dumps([ver, path, st.st_size, int(st.st_mtime), cfg, {k: settings.get(k) for k in _PLAN_SETTINGS}, manual, rotations.get(path, 0)],
                      sort_keys=True, default=str)
     return hashlib.sha1(sig.encode("utf-8")).hexdigest()
@@ -894,9 +920,18 @@ def plan(path: str, settings: dict, manual: dict | None = None) -> dict:
     if manual and manual.get("kind") == "group":
         size = _oriented_size(path)
         if cfg.landscape_enabled and size[0] > size[1]:
-            gb = group_boxes(manual, cfg, size)
-            return {"path": path, "status": "manual", "label": "Placed by hand", "reason": None, "adjusted": False,
-                    "boxes": [{"name": n, "box": [b.left, b.top, b.width, b.height], "fits": True, "kind": "landscape"} for n, b in gb.items()],
+            gf = group_fit(manual, cfg, size)
+            cut = {n: c for n, (_, c) in gf.items() if c}
+            label, reason, status = "Placed by hand", None, "manual"
+            if cut:
+                names = sorted(cut)
+                status = "review"
+                label = f"team doesn't fit {', '.join(names)} — {next(iter(cut.values()))} trimmed"
+                reason = (f"The team box you drew is wider than {' and '.join(names)} can hold in this photo, so "
+                          f"{'that size cuts' if len(names) == 1 else 'those sizes cut'} into the team. Draw the box "
+                          "tighter if there's room to spare, or leave that size out of this team's order.")
+            return {"path": path, "status": status, "label": label, "reason": reason, "adjusted": bool(cut), "manual_review": bool(cut),
+                    "boxes": [{"name": n, "box": [b.left, b.top, b.width, b.height], "fits": not c, "kind": "landscape"} for n, (b, c) in gf.items()],
                     "size": list(size), "reference": dict(manual), "landscape": True, "ref_aspect": group_aspect(cfg)}
         manual = None  # group placement on a photo that is no longer treated as a group shot
     preschool = bool(settings.get("preschool"))

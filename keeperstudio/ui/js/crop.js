@@ -370,7 +370,7 @@ const Crop = {
     const wasSquare = this.target === 'square'; this.target = 'full';
     this.adjusting = null; this.manual.set(p.path, m); DB.put('manual', p.path, m).catch(() => {});
     this.plans.delete(p.path); this.render(); this.ensurePlan(p);
-    toast(wasSquare ? `${prettySize(this.targetName)} placed by hand` : m.kind === 'group' ? 'Group framing placed by hand — both group sizes keep everything inside it' : 'Framing placed by hand — every full-length size is cut from it', 3500);
+    toast(wasSquare ? `${prettySize(this.targetName)} placed by hand` : m.kind === 'group' ? 'Group framing placed by hand' : 'Framing placed by hand — every full-length size is cut from it', 3500);
   },
   async resetManual() {
     const p = this.active(); if (!p || !this.manual.has(p.path)) return;
