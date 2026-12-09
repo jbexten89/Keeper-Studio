@@ -2406,7 +2406,7 @@ function bindModuleEvents() {
       else if (a === 'compare') Crop.toggleCompare(); else if (a === 'clear-styles') Crop.clearStyles();
       else if (a === 'frame-one') { prefs.frameOne = !prefs.frameOne; prefs.frameFresh = true; savePrefs(); renderLeft(); toast(prefs.frameOne ? 'Press Check again: it re-checks one photo at a time, to compare the speed' : 'Back to several at once · press Check again to time it', 3500); }
       else if (a === 'adjust') Crop.startAdjust(); else if (a === 'square') Crop.startSquare(); else if (a === 'reset') Crop.resetManual();
-      else if (a === 'adj-apply') Crop.applyAdjust(); else if (a === 'adj-cancel') Crop.cancelAdjust();
+      else if (a === 'adj-apply') Crop.applyAdjust(); else if (a === 'adj-cancel') Crop.cancelAdjust(); else if (a === 'adj-size') Crop.groupSize(c.dataset.n); else if (a === 'adj-unsize') Crop.groupUnsize();
       else if (a === 'overlay') { Crop.overlay = !Crop.overlay; Crop.render(); Crop.modbar(); }
       else if (a === 'tunables') Crop.tunables();
       else if (a === 'rot-') Crop.nudge(-0.1); else if (a === 'rot+') Crop.nudge(0.1); else if (a === 'rot0') Crop.setRotation(0); else if (a === 'gridlock') { Crop.gridLock = !Crop.gridLock; Crop.syncGrid(); } else if (a === 'lineslock') { Crop.linesLock = !Crop.linesLock; Crop.syncLines(); } else if (a === 'size-undo') { const u = Crop.sizeNote && Crop.sizeNote.undo; if (u) { Crop.saveSettings({ disabled_sizes: u }).then(() => { Crop.sizeNote = null; renderRight(); }); } } else if (a === 'details') { Crop.detailsOpen = !Crop.detailsOpen; renderRight(); } else if (a === 'rot-apply') Crop.applyStraight(); else if (a === 'rot-cancel') Crop.cancelStraight(); else if (a === 'sheets') Crop.showSheets();

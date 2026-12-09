@@ -553,8 +553,15 @@ def group_fit(manual: dict, cfg, size) -> dict:
     bbox = (int(round(max(0, x0))), int(round(max(0, manual["top"]))),
             int(round(min(W, x0 + w))), int(round(min(H, manual["top"] + manual["height"]))))
     gcx, gcy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    own = manual.get("sizes") or {}  # sizes drawn on their own, Photoshop-style: exactly what prints
     out = {}
     for r in cfg.landscape_ratios:
+        o = own.get(r.name)
+        if o:
+            from photocropper.geometry import manual_crop_box
+            box, _ = manual_crop_box(o["center_x"], o["top"], o["height"], (max(r.width, r.height), min(r.width, r.height)), size)
+            out[r.name] = (box, "")
+            continue
         box = group_crop_box(bbox, size, r.width, r.height, 0.0)
         if box is not None:
             out[r.name] = (box, "")
@@ -931,6 +938,7 @@ def plan(path: str, settings: dict, manual: dict | None = None) -> dict:
                           f"{'that size cuts' if len(names) == 1 else 'those sizes cut'} into the team. Draw the box "
                           "tighter if there's room to spare, or leave that size out of this team's order.")
             return {"path": path, "status": status, "label": label, "reason": reason, "adjusted": bool(cut), "manual_review": bool(cut),
+                    "own_sizes": sorted(manual.get("sizes") or {}),
                     "boxes": [{"name": n, "box": [b.left, b.top, b.width, b.height], "fits": not c, "kind": "landscape"} for n, (b, c) in gf.items()],
                     "size": list(size), "reference": dict(manual), "landscape": True, "ref_aspect": group_aspect(cfg)}
         manual = None  # group placement on a photo that is no longer treated as a group shot

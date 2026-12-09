@@ -1256,3 +1256,4 @@ textarea:focus{border-color:var(--accent)}
 .linkish{background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer}.linkish:hover{text-decoration:underline}
 .ex-srccell .ex-img{width:120px}.ex-srccell .ex-lbl{width:160px}
 .png-fill{display:flex;align-items:center;gap:8px;font-size:13px}.png-fill span{flex:1}.png-fill input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--border-2);border-radius:4px;background:none;cursor:pointer}
+.adj-sizes{margin-right:6px}.adj-sizes button.cut{color:var(--amber)}

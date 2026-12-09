@@ -222,7 +222,7 @@ const Crop = {
     const i = S.viewIndex.get(p.id);
     $('#cropHud').innerHTML = `<div class="hud-left">${st ? `<span class="st-pill ${st.cls}">${st.icon} ${plan.status === 'review' ? 'Needs review — ' + esc(plan.label) : st.label}</span>` : plan && plan.error ? `<span class="st-pill review">! ${esc(plan.error)}</span>` : '<span class="st-pill none">Checking framing…</span>'}
       <span class="hud-name">${esc(p.name)}</span><span class="muted">${i != null ? `${i + 1} of ${S.view.length}` : ''}</span></div>
-      ${this.adjusting ? `<div class="hud-right"><span class="muted">${this.group ? 'Draw around the whole team · drag a corner to resize' : 'Drag or arrow keys to move (Shift = faster) · corner or + − to resize'}</span><button class="btn sm" data-crop="adj-cancel">Cancel</button><button class="btn sm primary" data-crop="adj-apply">Apply</button></div>` : ''}`;
+      ${this.adjusting ? `<div class="hud-right">${this.groupSizesHTML(p, plan)}<span class="muted">${this.target === 'gsize' ? `What's inside is exactly the ${esc(prettySize(this.targetName))} print` : this.group ? 'Draw around the whole team · drag a corner to resize' : 'Drag or arrow keys to move (Shift = faster) · corner or + − to resize'}</span><button class="btn sm" data-crop="adj-cancel">Cancel</button><button class="btn sm primary" data-crop="adj-apply">Apply</button></div>` : ''}`;
   },
   // A real progress bar on the photo while Check framing or Export prints runs.
   paintJob() {
@@ -328,6 +328,40 @@ const Crop = {
     a.height = Math.min(a.height, this.H, this.W / this.A); a.top = clamp(a.top, 0, this.H - a.height);
     this.adjusting = a; this.render();
   },
+  // Team photos: draw one size on its own, Photoshop-style — what's inside is what prints for that size.
+  teamSizes() { return this.sizes.filter(z => z.kind === 'landscape' && !(this.settings.disabled_sizes || []).includes(z.name)); },
+  groupSizesHTML(p, plan) {
+    if (!this.group || !plan || !plan.landscape) return '';
+    const own = new Set((this.manual.get(p.path) || {}).sizes ? Object.keys(this.manual.get(p.path).sizes) : []);
+    const cut = new Set((plan.boxes || []).filter(b => b.fits === false).map(b => b.name));
+    const cur = this.target === 'gsize' ? this.targetName : '';
+    return `<div class="seg sm adj-sizes" title="Team box: every size is worked out from one box around the team. A size: draw exactly that print, like Photoshop's crop.">
+      <button class="${cur ? '' : 'on'}" data-crop="adj-size" data-n="">Team box</button>${this.teamSizes().map(z => `<button class="${cur === z.name ? 'on' : ''} ${cut.has(z.name) && !own.has(z.name) ? 'cut' : ''}" data-crop="adj-size" data-n="${esc(z.name)}" title="${own.has(z.name) ? 'Drawn on its own' : cut.has(z.name) ? 'Cuts into the team — draw it yourself' : 'From the team box'}">${esc(prettySize(z.name))}${own.has(z.name) ? ' ✎' : ''}</button>`).join('')}</div>
+      ${cur && own.has(cur) ? `<button class="btn sm" data-crop="adj-unsize" title="Go back to working this size out from the team box">Use team box</button>` : ''}`;
+  },
+  groupSize(name) {
+    const p = this.active(); const plan = p && this.plans.get(p.path); if (!plan || !plan.landscape) return;
+    if (!name) { this.startAdjust(); return; }
+    const z = this.sizes.find(x => x.name === name); if (!z) return;
+    const m = this.manual.get(p.path) || {}, own = m.sizes && m.sizes[name], ex = (plan.boxes || []).find(b => b.name === name);
+    this.A = Math.max(z.w, z.h) / Math.min(z.w, z.h); this.group = true; this.target = 'gsize'; this.targetName = name;
+    let a;
+    if (own) a = { ...own };
+    else if (ex) { const [x, y, w, h] = ex.box; a = { center_x: x + w / 2, top: y, height: h }; }
+    else a = { center_x: this.W / 2, top: 0, height: Math.min(this.H, this.W / this.A) };
+    a.height = Math.min(a.height, this.H, this.W / this.A); a.top = clamp(a.top, 0, this.H - a.height);
+    this.adjusting = a; this.render();
+  },
+  groupUnsize() {
+    const p = this.active(); if (!p || this.target !== 'gsize') return;
+    const m = this.manual.get(p.path); if (!m || !m.sizes) return;
+    const sizes = { ...m.sizes }; delete sizes[this.targetName];
+    const n = { ...m }; if (Object.keys(sizes).length) n.sizes = sizes; else delete n.sizes;
+    const name = this.targetName;
+    this.manual.set(p.path, n); DB.put('manual', p.path, n).catch(() => {});
+    this.adjusting = null; this.target = 'full'; this.plans.delete(p.path); this.render(); this.ensurePlan(p);
+    toast(`${prettySize(name)} worked out from the team box again`, 2500);
+  },
   startAdjust() {
     this.target = 'full';
     const p = this.active(); const plan = p && this.plans.get(p.path);
@@ -358,16 +392,20 @@ const Crop = {
     const box = { center_x: Math.round(this.adjusting.center_x), top: Math.round(this.adjusting.top), height: Math.round(this.adjusting.height) };
     const prev = this.manual.get(p.path); const plan = this.plans.get(p.path);
     let m;
-    if (this.target === 'square') {
+    if (this.target === 'gsize') {
+      // just this size, exactly as drawn; the team box and the other sizes stay as they were
+      const base = prev && prev.kind === 'group' ? prev : plan && plan.reference ? { center_x: Math.round(plan.reference.center_x), top: Math.round(plan.reference.top), height: Math.round(plan.reference.height), kind: 'group' } : { ...box, kind: 'group' };
+      m = { ...base, kind: 'group', sizes: { ...(base.sizes || {}), [this.targetName]: box } };
+    } else if (this.target === 'square') {
       // the full-length sizes keep what they had: a hand placement, or the automatic framing
       const base = prev && !prev.kind ? prev : plan && plan.reference ? plan.reference : box;
       m = { center_x: Math.round(base.center_x), top: Math.round(base.top), height: Math.round(base.height), square: box };
     } else {
       m = { ...box };
-      if (this.group) m.kind = 'group';
+      if (this.group) { m.kind = 'group'; if (prev && prev.kind === 'group' && prev.sizes) m.sizes = prev.sizes; }  // sizes drawn on their own stay
       else if (prev && prev.square) m.square = prev.square;
     }
-    const wasSquare = this.target === 'square'; this.target = 'full';
+    const wasSquare = this.target === 'square' || this.target === 'gsize'; this.target = 'full';
     this.adjusting = null; this.manual.set(p.path, m); DB.put('manual', p.path, m).catch(() => {});
     this.plans.delete(p.path); this.render(); this.ensurePlan(p);
     toast(wasSquare ? `${prettySize(this.targetName)} placed by hand` : m.kind === 'group' ? 'Group framing placed by hand' : 'Framing placed by hand — every full-length size is cut from it', 3500);
@@ -380,7 +418,7 @@ const Crop = {
   layoutAdjust() {
     const a = this.adjusting; $('#cropAdj').hidden = !a; if (!a) return;
     const w = a.height * (this.A || 0.8), l = a.center_x - w / 2;
-    const tag = $('#adjTag'); if (tag) tag.textContent = this.target === 'square' ? `${prettySize(this.targetName)} framing` : this.group ? 'Group framing — keep the whole team inside' : '8 × 10 framing';
+    const tag = $('#adjTag'); if (tag) tag.textContent = this.target === 'square' ? `${prettySize(this.targetName)} framing` : this.target === 'gsize' ? `${prettySize(this.targetName)} — exactly this print` : this.group ? 'Group framing — keep the whole team inside' : '8 × 10 framing';
     Object.assign($('#adjBox').style, { left: l / this.W * 100 + '%', top: a.top / this.H * 100 + '%', width: w / this.W * 100 + '%', height: a.height / this.H * 100 + '%' });
     // placing the square: always show the 3" circle that a round print keeps
     this.syncLines();

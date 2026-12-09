@@ -115,6 +115,26 @@ def run() -> int:
             step(f"{name} tab", lambda n=n: pg.keyboard.press(f"Control+{n}"), 1200)
         step("Crop tab again", lambda: pg.keyboard.press("Control+3"), 1200)
         step("Crop: select team photos", lambda: pg.click("[data-crop='pick-teams']"))
+        step("Crop: the team photo", lambda: pg.evaluate("() => { const p = S.photos.find(x => x.name === 'IMG_5375.JPG'); selectByClick(p.id, {}, true); }"), 4000)
+        STEPS.append("Crop: draw one team size on its own")
+        got = pg.evaluate("""async () => {
+            const p = Crop.active(); for (let i = 0; i < 40 && !(Crop.plans.get(p.path) || {}).reference; i++) await new Promise(r => setTimeout(r, 250));
+            const plan = Crop.plans.get(p.path) || {}; if (!plan.landscape) return 'not a team photo: ' + JSON.stringify(plan).slice(0, 120);
+            Crop.startAdjust(); await new Promise(r => setTimeout(r, 300));
+            const b = [...document.querySelectorAll('[data-crop="adj-size"]')].find(x => x.dataset.n); if (!b) return 'no size buttons';
+            b.click(); await new Promise(r => setTimeout(r, 300));
+            return Crop.target === 'gsize' ? 'ok:' + Crop.targetName : 'picker did nothing'; }""")
+        if not str(got).startswith("ok:"):
+            errors.append(f"Crop team size picker: {got}")
+        else:
+            if os.environ.get("KS_SHOTS"):
+                pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "teamsize.png"))
+            name = got[3:]
+            pg.click("[data-crop='adj-apply']"); pg.wait_for_timeout(1500)
+            m = pg.evaluate("() => Crop.manual.get(Crop.active().path)")
+            if not (m and m.get("kind") == "group" and name in (m.get("sizes") or {})):
+                errors.append(f"Crop team size picker: applying didn't save {name} on its own: {m}")
+            pg.evaluate("() => { Crop.resetManual(); }"); pg.wait_for_timeout(600)
         step("Orders tab", lambda: pg.keyboard.press("Control+4"), 1500)
         step("Orders: pick the shoot", lambda: pg.click("[data-oshoot] >> text=Smoke Test"), 1200)
         step("Orders: open an envelope", lambda: pg.click("#modView tr[data-oid]"), 800)

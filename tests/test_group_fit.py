@@ -35,3 +35,17 @@ class GroupFit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnSize(unittest.TestCase):
+    def test_size_drawn_on_its_own_is_exact(self):
+        C = cfg(("10x8", 10, 8), ("7x5", 7, 5))
+        m = {"kind": "group", "center_x": 2000, "top": 150, "height": 2800,
+             "sizes": {"10x8": {"center_x": 1900, "top": 100, "height": 2800}}}
+        f = engine.group_fit(m, C, (4000, 3000))
+        box, cut = f["10x8"]
+        self.assertEqual(cut, "")
+        self.assertEqual((box.height, box.width), (2800, 3500))
+        self.assertEqual(box.left, 1900 - 1750)
+        self.assertEqual(box.top, 100)
+        self.assertEqual(f["7x5"][1], "")   # 7x5 still from the team box
