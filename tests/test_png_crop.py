@@ -39,3 +39,21 @@ class PngCrops(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PngCheckKey(unittest.TestCase):
+    def test_png_checks_keyed_apart_from_old_ones(self):
+        """A PNG's saved 'not a JPEG' check from before PNG support must not be reused."""
+        import json, hashlib, os
+        from unittest import mock
+        from keeperstudio import engine
+        with tempfile.TemporaryDirectory() as t:
+            png, jpg = Path(t) / "a.png", Path(t) / "b.jpg"
+            Image.new("RGB", (10, 10)).save(png); Image.new("RGB", (10, 10)).save(jpg)
+            with mock.patch.object(engine, "_config_sig", return_value="cfg"):
+                captured = []
+                real = json.dumps
+                with mock.patch.object(engine.json, "dumps", side_effect=lambda o, **k: (captured.append(o), real(o, **k))[1]):
+                    engine._plan_key(str(png), {}, None); engine._plan_key(str(jpg), {}, None)
+            self.assertEqual(captured[0][0], f"{engine.PLAN_VERSION}-png1")
+            self.assertEqual(captured[1][0], engine.PLAN_VERSION)

@@ -831,7 +831,10 @@ def _plan_key(path: str, settings: dict, manual: dict | None) -> str | None:
     cfg = _config_sig()
     if cfg is None:
         return None
-    sig = json.dumps([PLAN_VERSION, path, st.st_size, int(st.st_mtime), cfg, {k: settings.get(k) for k in _PLAN_SETTINGS}, manual, rotations.get(path, 0)],
+    # PNGs became croppable after their "not a JPEG" checks were saved: a mark only on
+    # non-JPEGs redoes those without touching every JPEG check already saved.
+    ver = PLAN_VERSION if Path(path).suffix.lower() in (".jpg", ".jpeg") else f"{PLAN_VERSION}-png1"
+    sig = json.dumps([ver, path, st.st_size, int(st.st_mtime), cfg, {k: settings.get(k) for k in _PLAN_SETTINGS}, manual, rotations.get(path, 0)],
                      sort_keys=True, default=str)
     return hashlib.sha1(sig.encode("utf-8")).hexdigest()
 
