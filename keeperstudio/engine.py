@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from photocropper import detectors, enhance, pipeline
+from photocropper import detectors, enhance, imageio, pipeline
 from photocropper.config import load as load_config
 
 from . import jobs, library, paths
@@ -155,7 +155,7 @@ if not getattr(_orig_build, "_ks_wrapped", False):
 
 SETTINGS_FIELDS = (
     "preschool", "balance_feet", "bottom_margin", "enhance", "enhance_when",
-    "landscape", "contact_sheets", "orders", "fit_to_frame", "disabled_sizes", "framing_style",
+    "landscape", "contact_sheets", "orders", "fit_to_frame", "disabled_sizes", "framing_style", "png_fill",
 )
 FRAMING_STYLES = ("full", "knee_above", "knee_below")
 PHOTO_STYLES = ("full", "knee_above", "knee_below", "preschool")
@@ -193,6 +193,7 @@ def default_settings(cfg=None) -> dict:
         "fit_to_frame": bool(cfg.fit_to_frame),
         "disabled_sizes": [],
         "framing_style": "full",
+        "png_fill": "#ffffff",
     }
 
 
@@ -215,9 +216,19 @@ def sizes(cfg=None) -> list[dict]:
     return out
 
 
+def _hex_rgb(v) -> tuple[int, int, int]:
+    """'#rrggbb' → (r, g, b); white when it isn't one."""
+    v = str(v or "").lstrip("#")
+    try:
+        return (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16)) if len(v) == 6 else (255, 255, 255)
+    except ValueError:
+        return (255, 255, 255)
+
+
 def run_config(settings: dict):
     """The engine Config for a run with these per-run settings applied."""
     cfg = config()
+    imageio.flatten_rgb = _hex_rgb(settings.get("png_fill"))
     off = set(settings.get("disabled_sizes") or [])
     ratios = [r for r in cfg.ratios if r.name not in off]
     land = [r for r in cfg.landscape_ratios if r.name not in off]
@@ -872,9 +883,9 @@ def plan_cached(path: str, settings: dict, manual: dict | None = None, seq: int 
 
 def plan(path: str, settings: dict, manual: dict | None = None) -> dict:
     """Where every size would be cut, without writing anything."""
-    if Path(path).suffix.lower() not in {".jpg", ".jpeg"}:
-        return {"path": path, "status": "review", "label": "not a JPEG",
-                "reason": "Print crops are made from JPEG files only (the engine keeps each JPEG's own quality settings).",
+    if not imageio.croppable(path):
+        return {"path": path, "status": "review", "label": "not a JPEG or PNG",
+                "reason": "Print crops are made from JPEG and PNG files only.",
                 "boxes": [], "size": list(_oriented_size(path))}
     cfg = run_config(settings)
     if manual and manual.get("kind") == "group":
@@ -1061,8 +1072,8 @@ def start_analyze(photo_paths: list[str], settings: dict, manual: dict, styles: 
 
 def start_export_prints(photo_paths: list[str], out_dir: str, settings: dict, manual: dict,
                         styles: dict | None = None) -> jobs.Job:
-    images = [Path(p) for p in photo_paths if Path(p).suffix.lower() in {".jpg", ".jpeg"}]
-    skipped = [p for p in photo_paths if Path(p).suffix.lower() not in {".jpg", ".jpeg"}]
+    images = [Path(p) for p in photo_paths if imageio.croppable(p)]
+    skipped = [p for p in photo_paths if not imageio.croppable(p)]
     out = Path(out_dir)
     styles = styles or {}
 

@@ -479,7 +479,8 @@ const Crop = {
       + sectionHTML('c-out', 'Output', `<div class="pad"><div class="pathrow"><span class="path" title="${esc(this.outDir)}">${esc(this.outDir || 'Open a folder first')}</span></div>
         <div class="btn-row"><button class="btn sm" data-crop="out-change">Change…</button>${this.outCustom ? '<button class="btn sm" data-crop="out-default">Use default</button>' : '<span class="muted small">default</span>'}</div></div>
         ${switchHTML('orders', s.orders, `Also copy all sizes to “${esc(this.ordersName)}”`)}
-        ${switchHTML('contact_sheets', s.contact_sheets, 'Make contact sheets')}`);
+        ${switchHTML('contact_sheets', s.contact_sheets, 'Make contact sheets')}
+        ${S.photos.some(p => /\.png$/i.test(p.name)) ? `<div class="pad png-fill" title="PNG crops are saved as JPEGs, which can't be see-through: these areas get this colour"><span>PNG see-through areas</span><input type="color" value="${esc(s.png_fill || '#ffffff')}" onchange="Crop.saveSettings({ png_fill: this.value })"><button class="btn sm" onclick="Crop.saveSettings({ png_fill: '#ffffff' })" ${(s.png_fill || '#ffffff').toLowerCase() === '#ffffff' ? 'disabled' : ''}>White</button></div>` : ''}`);
     }
     if (S.filter.cstyle && S.filter.cstyle !== 'any') html = `<div class="filter-note">Showing only <b>${S.filter.cstyle === 'batch' ? 'same as shoot' : esc(this.STYLE_NAMES[S.filter.cstyle])}</b> · ${S.view.length} photo${S.view.length === 1 ? '' : 's'}<button class="btn sm primary" data-stylefilter="any">Show all</button></div>` + html;
     if (S.filter.crop && S.filter.crop !== 'any') html = `<div class="filter-note">Showing only <b>${esc(STATUS_INFO[S.filter.crop].label)}</b> · ${S.view.length} photo${S.view.length === 1 ? '' : 's'}<button class="btn sm primary" data-cropfilter="any">Show all</button></div>` + html;
@@ -488,7 +489,7 @@ const Crop = {
       const r = this.result;
       foot = `<div class="job-card done"><div class="job-top"><b>${r.cancelled ? 'Export stopped' : 'Prints exported'}</b>${r.seconds != null ? `<span class="job-time">in ${fmtDur(r.seconds)}</span>` : ''}</div>
         <div class="res-grid"><span class="st-dot ok"></span>${r.cropped} cropped<span class="st-dot short"></span>${r.shortened} shortened<span class="st-dot review"></span>${r.review} need review</div>
-        ${r.skipped_non_jpeg && r.skipped_non_jpeg.length ? `<div class="hint tight">${plural(r.skipped_non_jpeg.length, 'non-JPEG photo')} skipped.</div>` : ''}
+        ${r.skipped_non_jpeg && r.skipped_non_jpeg.length ? `<div class="hint tight">${plural(r.skipped_non_jpeg.length, 'photo')} skipped — Crop takes JPEG and PNG files.</div>` : ''}
         <div class="btn-row"><button class="btn sm" data-crop="open-out">Open folder</button>${r.sheets && r.sheets.length ? '<button class="btn sm" data-crop="sheets">Contact sheets</button>' : ''}${r.review ? '<button class="btn sm" data-cropfilter="review">Show review</button>' : ''}</div></div>`;
     }
     html = this.cardHTML(list) + html;

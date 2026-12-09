@@ -22,6 +22,32 @@ import piexif
 from PIL import Image, ImageOps
 
 JPEG_SUFFIXES = {".jpg", ".jpeg", ".JPG", ".JPEG"}
+CROP_SUFFIXES = {".jpg", ".jpeg", ".png"}
+"""Files crops can be made from. A PNG's crops are written as JPEGs (labs take JPEG), with any
+see-through areas filled with `flatten_rgb`."""
+
+flatten_rgb: tuple[int, int, int] = (255, 255, 255)
+"""The colour a PNG's see-through areas become: a JPEG can't be see-through."""
+
+
+def croppable(path) -> bool:
+    return Path(path).suffix.lower() in CROP_SUFFIXES
+
+
+def crop_suffix(path) -> str:
+    """The crop file's extension: the source's own for a JPEG, .jpg for anything else."""
+    suf = Path(path).suffix
+    return suf if suf in JPEG_SUFFIXES else ".jpg"
+
+
+def flatten(image: Image.Image) -> Image.Image:
+    """RGB, with any see-through areas laid on `flatten_rgb`."""
+    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        bg = Image.new("RGBA", rgba.size, tuple(flatten_rgb) + (255,))
+        bg.alpha_composite(rgba)
+        return bg.convert("RGB")
+    return image.convert("RGB") if image.mode != "RGB" else image
 
 
 @dataclass
@@ -67,10 +93,12 @@ def load(path: Path) -> LoadedImage:
     except Exception:
         subsampling = -1
 
+    if quantization is None:
+        subsampling = 0  # not a JPEG (a PNG): its crops are encoded 4:4:4, at quality 95
+
     # Bake orientation into the pixels so detection and display agree.
     image = ImageOps.exif_transpose(image)
-    if image.mode != "RGB":
-        image = image.convert("RGB")
+    image = flatten(image)
 
     return LoadedImage(
         image=image,

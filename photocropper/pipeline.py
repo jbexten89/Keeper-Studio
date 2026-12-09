@@ -245,7 +245,7 @@ def _process_landscape(path: Path, source, config: Config, out_dir: Path, segmen
         if box is None:
             continue  # this ratio cannot contain the group without a side cut
         written[ratio.name] = _write_crop(
-            source, box.as_pil(), out_dir, path.stem, ratio.name, path.suffix, config, post_lut
+            source, box.as_pil(), out_dir, path.stem, ratio.name, imageio.crop_suffix(path), config, post_lut
         )
 
     if not written:
@@ -422,7 +422,7 @@ def process_image(
         # The ratio is appended so every print size is a distinct,
         # self-describing file that survives being flattened into one folder.
         written[ratio_name] = _write_crop(
-            source, solution.box.as_pil(), out_dir, path.stem, ratio_name, path.suffix, config, post_lut
+            source, solution.box.as_pil(), out_dir, path.stem, ratio_name, imageio.crop_suffix(path), config, post_lut
         )
 
     return ImageResult(
@@ -503,7 +503,7 @@ def apply_manual_crop(
             manual["center_x"], manual["top"], manual["height"], ratio.pair, source.size
         )
         written[ratio.name] = _write_crop(
-            source, box.as_pil(), out_dir, path.stem, ratio.name, path.suffix, config, post_lut
+            source, box.as_pil(), out_dir, path.stem, ratio.name, imageio.crop_suffix(path), config, post_lut
         )
 
     # Override ratios (the square) keep their auto, face-anchored framing, since
@@ -536,7 +536,7 @@ def apply_manual_crop(
                         )
                     if sol.fits:
                         written[ratio.name] = _write_crop(
-                            source, sol.box.as_pil(), out_dir, path.stem, ratio.name, path.suffix, config, post_lut
+                            source, sol.box.as_pil(), out_dir, path.stem, ratio.name, imageio.crop_suffix(path), config, post_lut
                         )
             # 0 or >1 faces: leave any existing square crop untouched.
         finally:
