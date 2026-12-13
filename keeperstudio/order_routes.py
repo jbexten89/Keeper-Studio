@@ -917,6 +917,74 @@ def r_envelopes_pdf(b):
     return {"path": str(path), "photos_found": found, "pages": len(rows)}
 
 
+def _pay_path() -> Path:
+    return paths.data_dir() / "payments.json"
+
+
+PAY_DEFAULTS = {"venmo": "James-Bexten", "note": "Thank you! — Jamie Bexten Photography"}
+
+
+def pay_settings() -> dict:
+    import json
+    try:
+        got = json.loads(_pay_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        got = {}
+    return {**PAY_DEFAULTS, **{k: str(v) for k, v in got.items() if k in PAY_DEFAULTS}}
+
+
+def r_pay_settings(b):
+    """Payment settings for slips: the Venmo @handle and a thank-you line. Saves any given."""
+    import json
+    s = pay_settings()
+    for k in PAY_DEFAULTS:
+        if k in b:
+            s[k] = str(b[k]).strip().lstrip("@") if k == "venmo" else str(b[k]).strip()
+    if any(k in b for k in PAY_DEFAULTS):
+        _pay_path().write_text(json.dumps(s, indent=2), encoding="utf-8")
+    return {"settings": s}
+
+
+def payment_slips(sid: int, ids=None, extra_ids=None) -> list[dict]:
+    """Everyone on the shoot who still owes: envelopes (or just the ids given) and School & other orders."""
+    cat = catalog(sid)
+    out = []
+    ids = {int(i) for i in ids or []}
+    for o in sorted(book.orders(sid), key=lambda o: (str(o.get("team") or "").lower(), O._env_num(o.get("envelope")))):
+        if ids and o["id"] not in ids:
+            continue
+        sm = O.order_summary(o, cat)
+        if sm["due_cents"] <= 0:
+            continue
+        env = str(o.get("envelope") or "").strip()
+        name = str(o.get("athlete") or "").strip() or (f"Envelope {env}" if env else "Envelope")
+        out.append({"name": name, "env": f"Envelope {env}" if env else "", "sub": str(o.get("team") or ""),
+                    "due_cents": sm["due_cents"], "total_cents": sm["total_cents"], "paid_cents": sm.get("paid_cents", 0),
+                    "memo": " - ".join(x for x in (f"Envelope {env}" if env else "", name if name != f"Envelope {env}" else "") if x)})
+    if not ids or extra_ids:
+        xids = {int(i) for i in extra_ids or []}
+        for e in book.extras(sid):
+            if xids and e["id"] not in xids:
+                continue
+            sm = X.summary(e, {})
+            if sm["due_cents"] <= 0:
+                continue
+            who = X.who(e)
+            out.append({"name": who, "sub": "Prints order", "due_cents": sm["due_cents"], "total_cents": sm["sales_cents"],
+                        "paid_cents": sm["paid_cents"], "memo": who})
+    return out
+
+
+def r_payment_slips(b):
+    sid = int(b["shoot_id"])
+    sh = book.shoot(sid) or {}
+    slips = payment_slips(sid, b.get("ids"), b.get("extra_ids"))
+    if not slips:
+        raise ValueError("Nobody on this shoot owes anything.")
+    path = R.payment_slips_pdf(sh, slips, pay_settings(), _pdf_dest(b))
+    return {"path": str(path), "pages": (len(slips) + 3) // 4, "count": len(slips), "venmo": pay_settings()["venmo"], "photos_found": True}
+
+
 def _pdf_pages(path) -> int:
     import re
     try:
@@ -1060,7 +1128,7 @@ ROUTES = {
     "/api/orders/export": r_export, "/api/orders/export-name": r_export_name,
     "/api/orders/crop-list": r_crop_list, "/api/orders/lab-plan": r_lab_plan, "/api/orders/lab-build": r_lab_build,
     "/api/orders/import-web": r_import_web, "/api/orders/open-prices": r_open_prices,
-    "/api/orders/report": r_report, "/api/orders/analysis": r_analysis,
+    "/api/orders/report": r_report, "/api/orders/payment-slips": r_payment_slips, "/api/orders/pay-settings": r_pay_settings, "/api/orders/analysis": r_analysis,
     "/api/orders/extras": r_extras, "/api/orders/extra/save": r_extra_save, "/api/orders/extra/delete": r_extra_delete,
     "/api/orders/matching-pdf": r_matching_pdf, "/api/orders/pdf-keep": r_pdf_keep, "/api/orders/shoot-hours": r_shoot_hours,
     "/api/orders/backups": r_backups, "/api/orders/backup-now": r_backup_now, "/api/orders/backup-second": r_backup_second,

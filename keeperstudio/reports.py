@@ -797,3 +797,102 @@ def envelopes_pdf(shoot: dict, orders: list[dict], catalog, find_photo, path: Pa
         c.setFont("Helvetica", 12); c.drawString(M, H - 80, "No envelopes in this shoot yet."); c.showPage()
     c.save()
     return path
+
+
+# ── Payment slips: one per envelope that still owes, with a Venmo code that fills in the amount ─────
+def venmo_link(handle: str, cents: int, note: str) -> str:
+    """Venmo's pay link: opens Venmo on the phone with the amount and note filled in."""
+    from urllib.parse import quote
+    h = str(handle or "").strip().lstrip("@")
+    return f"https://venmo.com/u/{quote(h)}?txn=pay&amount={cents / 100:.2f}&note={quote(note)}"
+
+
+def payment_slips_pdf(shoot: dict, slips: list[dict], pay: dict, path: Path) -> Path:
+    """Four slips to a letter page with cut lines. Each slip: who, envelope, amount owed, and a
+    Venmo QR code that opens Venmo with that amount and a note naming the envelope."""
+    from reportlab.graphics import renderPDF
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.utils import ImageReader, simpleSplit
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    path = Path(path)
+    if path.suffix.lower() != ".pdf":
+        path = path.with_suffix(".pdf")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    W, H = letter
+    INK, BLUE, MUTED, LINE = colors.HexColor("#111111"), colors.HexColor("#1A63C9"), colors.HexColor("#666666"), colors.HexColor("#BBBBBB")
+    handle = str(pay.get("venmo") or "").strip().lstrip("@")
+    thanks = str(pay.get("note") or "").strip()
+    logo = _logo_path()
+    logo_r = ImageReader(str(logo)) if logo else None
+    c = rl_canvas.Canvas(str(path), pagesize=letter)
+    c.setTitle(f"{shoot.get('name') or 'Shoot'} - payment slips")
+    cw, ch = W / 2, H / 2
+    for i, s in enumerate(slips):
+        k = i % 4
+        if i and k == 0:
+            c.showPage()
+        if k == 0:  # cut lines
+            c.setStrokeColor(LINE); c.setDash(4, 4); c.setLineWidth(0.6)
+            c.line(cw, 18, cw, H - 18); c.line(18, ch, W - 18, ch); c.setDash()
+        x0, y0 = (k % 2) * cw, H - (k // 2 + 1) * ch
+        pad = 30
+        x, top = x0 + pad, y0 + ch - pad
+        if logo_r:
+            iw, ih = logo_r.getSize(); lh = 30; lw = iw * lh / ih
+            c.drawImage(logo_r, x, top - lh, lw, lh, mask="auto")
+            ty = top - lh - 14
+        else:
+            c.setFillColor(INK); c.setFont("Helvetica-Bold", 11); c.drawString(x, top - 12, "Jamie Bexten Photography"); ty = top - 30
+        c.setFillColor(MUTED); c.setFont("Helvetica", 8.5)
+        c.drawString(x, ty, f"{shoot.get('name') or ''}".strip())
+        # who + what's owed
+        c.setFillColor(INK); c.setFont("Helvetica-Bold", 15)
+        name = s.get("name") or "—"
+        qs = 128
+        tw = cw - 2 * pad - qs - 14  # text column left of the code
+        nl = simpleSplit(name, "Helvetica-Bold", 15, tw)[:2]
+        for j, ln in enumerate(nl):
+            c.drawString(x, ty - 24 - j * 17, ln)
+        ny = ty - 24 - (len(nl) - 1) * 17
+        c.setFillColor(MUTED); c.setFont("Helvetica", 9.5)
+        subs = [(ln, "Helvetica-Bold") for ln in ([s["env"]] if s.get("env") else [])]
+        subs += [(ln, "Helvetica") for ln in simpleSplit(s.get("sub") or "", "Helvetica", 9.5, tw)[:2]]
+        for j, (ln, f) in enumerate(subs):
+            c.setFont(f, 9.5); c.drawString(x, ny - 15 - j * 12, ln)
+        ny -= 12 * max(0, len(subs) - 1)
+        c.setFillColor(INK); c.setFont("Helvetica", 10); c.drawString(x, ny - 40, "Amount due")
+        c.setFillColor(BLUE); c.setFont("Helvetica-Bold", 24); c.drawString(x, ny - 66, _money(s["due_cents"]))
+        if s.get("paid_cents"):
+            c.setFillColor(MUTED); c.setFont("Helvetica", 8.5)
+            c.drawString(x, ny - 80, f"Order {_money(s['total_cents'])} · paid {_money(s['paid_cents'])}")
+        # Venmo code
+        qx, qy = x0 + cw - pad - qs, top - qs - 4  # top right, beside who and what's owed
+        if handle:
+            url = venmo_link(handle, s["due_cents"], s.get("memo") or "")
+            w = QrCodeWidget(url, barLevel="M")
+            b = w.getBounds(); bw, bh = b[2] - b[0], b[3] - b[1]
+            d = Drawing(qs, qs, transform=[qs / bw, 0, 0, qs / bh, 0, 0]); d.add(w)
+            renderPDF.draw(d, c, qx, qy)
+            c.setFillColor(INK); c.setFont("Helvetica-Bold", 10); c.drawCentredString(qx + qs / 2, qy - 13, f"Venmo @{handle}")
+            c.setFillColor(MUTED); c.setFont("Helvetica", 8)
+            c.drawCentredString(qx + qs / 2, qy - 25, "Scan to pay — amount filled in")
+        # how to pay without scanning
+        # how to pay, along the bottom, the slip's full width
+        lines = [f"Paying by Venmo? Please keep the note “{s.get('memo')}” so I can match it." if handle else "",
+                 "Cash or check is welcome too — send it back with this slip."]
+        parts = [p for ln in lines if ln for p in simpleSplit(ln, "Helvetica", 9, cw - 2 * pad)]
+        yy = y0 + pad + 14 + 12 * len(parts) + (16 if thanks else 0)
+        c.setStrokeColor(LINE); c.setLineWidth(0.5); c.line(x, yy + 6, x0 + cw - pad, yy + 6)
+        c.setFillColor(INK); c.setFont("Helvetica", 9)
+        for part in parts:
+            yy -= 12; c.drawString(x, yy, part)
+        if thanks:
+            c.setFillColor(BLUE); c.setFont("Helvetica-Bold", 9.5); c.drawString(x, yy - 18, thanks)
+    if not slips:
+        c.setFont("Helvetica", 12); c.drawString(60, H - 80, "Nobody owes anything on this shoot.")
+    c.save()
+    return path

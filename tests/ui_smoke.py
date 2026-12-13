@@ -140,6 +140,14 @@ def run() -> int:
         step("Orders: open an envelope", lambda: pg.click("#modView tr[data-oid]"), 800)
         step("Orders: next envelope", lambda: pg.keyboard.press("ArrowDown"))
         step("Orders: type a short payment", lambda: (pg.click("#ordTotal [data-of=paid]"), pg.keyboard.type("10"), pg.keyboard.press("Tab")), 900)
+        step("Orders: payment slips window", lambda: pg.evaluate("() => Ord.paySlips()"), 700)
+        step("Orders: make the slips", lambda: pg.click(".modal-card [data-ps-go]"), 2500)
+        STEPS.append("Orders: payment slips preview")
+        if "Payment slips" not in pg.inner_text(".modal-card"):
+            errors.append("Orders: Payment slips didn't open its preview")
+        elif os.environ.get("KS_SHOTS"):
+            pg.screenshot(path=os.path.join(os.environ["KS_SHOTS"], "payslips.png"))
+        step("Orders: close slips", lambda: pg.click(".modal-card [data-close]"), 400)
         STEPS.append("Orders: the short payment shows as due")
         if "due" not in pg.inner_text("#ordTotal .tot-sum"):
             errors.append("Orders: typing a smaller Paid amount didn't show what's still due")
