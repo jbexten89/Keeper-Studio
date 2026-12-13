@@ -61,6 +61,8 @@ a = Analysis(
         "photocropper.composite",
         "photoextractor.core",
         *collect_submodules("numpy"),
+        # payment slips' QR codes: reportlab's barcode package imports its parts (code128, qr…) only when used
+        *collect_submodules("reportlab.graphics.barcode"),
         *extra_hidden,
     ],
     hookspath=[],
